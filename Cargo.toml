@@ -20,3 +20,6 @@ zeroize = { version = "1.9.2", features = ["serde", "zeroize_derive"] }
 
 [profile.release]
 strip = true
+
+[dev-dependencies]
+tokio = { version = "1.54.1", features = ["test-util"] }

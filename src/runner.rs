@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use tokio::sync::watch;
 use tokio::task::JoinSet;
 use zeroize::Zeroizing;
 
@@ -20,6 +21,7 @@ pub const ACTION_OPEN: &str = "open";
 const STATE_TTL: Duration = Duration::from_secs(2);
 const LIST_TTL: Duration = Duration::from_secs(300);
 const SOURCE_TIMEOUT: Duration = Duration::from_secs(3);
+const REFRESH_WAIT: Duration = Duration::from_secs(1);
 const RESULT_LIMIT: usize = 20;
 const MIN_UNTRIGGERED_LETTERS: i32 = 3;
 
@@ -174,6 +176,14 @@ struct SourceState {
     totp: HashMap<String, bool>,
     scanning: bool,
     icon_service: Option<String>,
+    refreshing: bool,
+    error: Option<Error>,
+}
+
+struct Current {
+    lock: Option<LockState>,
+    error: Option<Error>,
+    refreshing: bool,
 }
 
 pub struct Source {
@@ -182,6 +192,7 @@ pub struct Source {
     icon: String,
     backend: Arc<dyn Backend>,
     state: Mutex<SourceState>,
+    refreshed: watch::Sender<u64>,
 }
 
 impl Source {
@@ -195,6 +206,7 @@ impl Source {
                 icon_service: config.icon_service.clone(),
                 ..SourceState::default()
             }),
+            refreshed: watch::Sender::new(0),
         }
     }
 
@@ -257,6 +269,39 @@ impl Source {
             self.start_scan();
         }
         Ok(lock)
+    }
+
+    async fn current(self: &Arc<Self>) -> Current {
+        let mut refreshed = self.start_refresh();
+        let _ = tokio::time::timeout(REFRESH_WAIT, refreshed.changed()).await;
+        let state = self.state();
+        Current {
+            lock: state.last,
+            error: state.error.clone(),
+            refreshing: state.refreshing,
+        }
+    }
+
+    fn start_refresh(self: &Arc<Self>) -> watch::Receiver<u64> {
+        let refreshed = self.refreshed.subscribe();
+        {
+            let mut state = self.state();
+            if state.refreshing {
+                return refreshed;
+            }
+            state.refreshing = true;
+        }
+        let source = self.clone();
+        tokio::spawn(async move {
+            let result = source.refresh().await;
+            {
+                let mut state = source.state();
+                state.refreshing = false;
+                state.error = result.err();
+            }
+            source.refreshed.send_modify(|n| *n += 1);
+        });
+        refreshed
     }
 
     fn start_scan(self: &Arc<Self>) {
@@ -492,9 +537,13 @@ async fn find_in(
     terms: &str,
     explicit: bool,
 ) -> Vec<Match> {
-    let lock = match source.refresh().await {
-        Ok(lock) => lock,
-        Err(error) => return vec![error_match(source, &error, explicit)],
+    let current = source.current().await;
+    let lock = match (current.lock, current.error) {
+        (_, Some(error)) if !current.refreshing => {
+            return vec![error_match(source, &error, explicit)];
+        }
+        (Some(lock), _) => lock,
+        (None, _) => return vec![loading_match(source, explicit)],
     };
     if terms.is_empty() {
         return command_matches(index, source, lock, explicit);
@@ -503,6 +552,9 @@ async fn find_in(
         let state = source.state();
         (state.entries.clone(), state.totp.clone())
     };
+    if entries.is_empty() && lock == LockState::Unlocked && current.refreshing {
+        return vec![loading_match(source, explicit)];
+    }
     if entries.is_empty() && lock != LockState::Unlocked {
         return vec![unlock_match(
             index,
@@ -594,6 +646,19 @@ fn item_match(
         subtext: subtext.join(" · "),
         category: source.name.clone(),
         actions,
+    }
+}
+
+fn loading_match(source: &Source, explicit: bool) -> Match {
+    Match {
+        id: encode(&MatchId::Inert),
+        text: format!("Loading {}…", source.name),
+        icon: "view-refresh".into(),
+        category_relevance: category_relevance(explicit),
+        relevance: 1.0,
+        subtext: "Type again in a moment".into(),
+        category: source.name.clone(),
+        actions: Vec::new(),
     }
 }
 

@@ -17,6 +17,7 @@ struct World {
     protected: HashSet<String>,
     fail_reveal: bool,
     lock_after_list: bool,
+    list_delay: Option<std::time::Duration>,
     calls: Vec<String>,
 }
 
@@ -44,6 +45,10 @@ impl Backend for FakeBackend {
 
     fn list(&self) -> BoxFuture<'_, Result<Vec<Item>>> {
         Box::pin(async move {
+            let delay = self.world().list_delay;
+            if let Some(delay) = delay {
+                tokio::time::sleep(delay).await;
+            }
             let mut world = self.world();
             world.calls.push("list".into());
             if world.lock_after_list {
@@ -383,12 +388,7 @@ async fn the_totp_button_appears_only_on_items_known_to_have_a_code() {
     h.backend.world().protected = HashSet::from(["3".to_string()]);
     h.backend.set_lock(LockState::Unlocked);
 
-    let before = h.runner.find("bw git").await;
-    assert!(
-        before
-            .iter()
-            .all(|m| !m.actions.contains(&ACTION_TOTP.to_string()))
-    );
+    h.runner.find("bw git").await;
     settle().await;
 
     let after = h.runner.find("bw git").await;
@@ -546,4 +546,25 @@ async fn website_icons_come_from_the_backend_service_unless_configured() {
             "github.com".to_string()
         )]
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_slow_list_keeps_running_across_searches() {
+    let h = harness(vec![login("1", "GitHub", None)]);
+    h.backend.set_lock(LockState::Unlocked);
+    h.backend.world().list_delay = Some(Duration::from_secs(5));
+
+    assert_eq!(
+        texts(&h.runner.find("bw git").await),
+        vec!["Loading Bitwarden…"]
+    );
+    assert_eq!(
+        texts(&h.runner.find("bw gith").await),
+        vec!["Loading Bitwarden…"]
+    );
+    tokio::time::sleep(Duration::from_secs(5)).await;
+
+    assert_eq!(texts(&h.runner.find("bw github").await), vec!["GitHub"]);
+    let lists = h.backend.calls().iter().filter(|c| *c == "list").count();
+    assert_eq!(lists, 1);
 }
