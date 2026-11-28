@@ -4,26 +4,44 @@ A KRunner plugin that searches your password managers and copies a secret to the
 
 ![Searching for "git" shows GitHub, GitLab and a self-hosted Git server, and buttons to open the item, copy the username, copy the password and copy the one-time code](docs/screenshots/search.png)
 
-## What it does
+## Usage
 
-- Type `bw github` in KRunner, or open KRunner showing only this plugin with `krunner-vault show` and type `github`.
-- Enter copies the password of a login. The buttons on a result open the item in the Bitwarden web vault, copy the username, copy the password, and copy the one-time code when the item has one. Enter on a secure note, card or identity opens it in the web vault.
-- KRunner shows a result's buttons when the result is selected. Tab moves through them and Enter runs the highlighted one; Shift+Enter runs the first, "Open in vault".
+- `bw <query>` in KRunner searches the vault. `krunner-vault show` opens KRunner with only this plugin, where the query needs no trigger.
+- `bw` alone lists "Unlock", "Lock" and "Sync" for the vault.
+- A query matches item names, usernames, website hosts and folders. Every word must match.
 
-    ![Searching for "mail" shows Proton Mail with a button for its one-time code, and Fastmail](docs/screenshots/one-time-code.png)
+## Actions
 
-- Copied passwords and codes carry KDE's password hint, so Klipper keeps them out of its history. They are cleared from the clipboard half a second after the first paste, or after 30 seconds.
+| Input                        | Login                                        | Secure note, card, identity |
+| ---------------------------- | -------------------------------------------- | --------------------------- |
+| Enter                        | Copy password                                | Open in web vault           |
+| Shift+Enter, "Open in vault" | Open in web vault                            |                             |
+| "Copy username"              | Copy username, when the item has one         |                             |
+| "Copy password"              | Copy password                                |                             |
+| "Copy one-time code"         | Copy the current code, when the item has one |                             |
 
-    ![After copying GitHub's username and then its password, Klipper keeps only the username and says the clipboard holds sensitive data](docs/screenshots/clipboard.png)
+KRunner shows the buttons on the selected result. Tab moves through them and Enter runs the highlighted one.
 
-- After you unlock once in a session, items stay searchable when the vault locks again. Picking one asks for your master password through rbw's pinentry.
+![Searching for "mail" shows Proton Mail with a button for its one-time code, and Fastmail](docs/screenshots/one-time-code.png)
 
-    ![A search while the vault is locked still shows GitHub, marked "locked"](docs/screenshots/locked.png)
+## Clipboard
 
-- `bw` on its own offers to unlock, lock or sync the vault.
-- Results show the website's icon, fetched from Bitwarden's icon service and kept in `$XDG_RUNTIME_DIR`, which is wiped at logout.
+- Passwords and one-time codes are offered with the `x-kde-passwordManagerHint` MIME type set to `secret`. Klipper does not store them in its history. Usernames are copied as plain text.
+- The clipboard is cleared 0.5 seconds after the first paste, or after `clear_after_seconds` (default 30), whichever comes first.
 
-It never sees your master password, and it never writes a secret to disk.
+![After copying GitHub's username and then its password, Klipper keeps only the username and says the clipboard holds sensitive data](docs/screenshots/clipboard.png)
+
+## Locked vault
+
+- After the first unlock of the rbw agent, the item index stays in memory when the vault locks. Results are marked "locked".
+- An action on a locked result runs `rbw unlock` first, which asks for the master password through rbw's pinentry.
+- The index is dropped when the rbw agent stops.
+
+![A search while the vault is locked still shows GitHub, marked "locked"](docs/screenshots/locked.png)
+
+## Website icons
+
+Fetched from `icons.service` (default `https://icons.bitwarden.net`) and stored in `$XDG_RUNTIME_DIR/krunner-vault/icons`, which is cleared at logout. A result without one shows the source's `icon`.
 
 ## Requirements
 
@@ -31,7 +49,7 @@ It never sees your master password, and it never writes a secret to disk.
 - rbw, tested with 1.15, logged in and with a graphical pinentry such as `pinentry-qt`.
 - `curl` for website icons, which the Nix package provides.
 
-## Install with home-manager
+## Installation
 
 ```nix
 {
@@ -81,9 +99,10 @@ Each `[[source]]` is searched separately, and several can be configured at once.
 
 ## Privacy
 
-- Item names, usernames, URLs and folders are kept in memory after the vault locks, so that you can search before unlocking. They are dropped when the rbw agent stops.
+- The plugin never handles the master password: rbw's pinentry asks for it. Secrets are held only in memory, and zeroed when dropped.
+- Item names, usernames, URLs and folders stay in memory while the rbw agent runs, including while the vault is locked.
 - To know which items have a one-time code, the plugin reads each login once with `rbw get` while the vault is unlocked, and keeps only whether a code exists. It skips items that ask for the master password again.
-- Website icons tell Bitwarden's icon service which websites you search for, as the official Bitwarden apps do. Set `icons.websites = false` to turn them off.
+- Website icons tell the icon service which websites are in the vault, as the official Bitwarden apps do. `icons.websites = false` turns them off.
 
 ## Development
 
