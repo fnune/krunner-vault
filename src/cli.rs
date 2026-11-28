@@ -137,24 +137,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn refuses_a_command_that_is_not_the_backend_cli() {
-        let dir = tempdir("refuses");
-        let other = script(&dir, "other", "echo 2.32.0");
-        let cli = Cli::new("hello", other.clone(), says_hello);
-        let error = cli.run(&["list"], VERSION_TIMEOUT).await.err().unwrap();
-        assert_eq!(
-            error.to_string(),
-            format!(
-                "{} is not hello: --version printed \"2.32.0\"",
-                other.display()
-            )
-        );
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[tokio::test]
-    async fn checks_the_version_once_then_runs_commands() {
-        let dir = tempdir("checks-once");
+    async fn checks_the_version_once_and_refuses_another_cli() {
+        let dir = tempdir("version");
         let log = dir.join("log");
         let hello = script(
             &dir,
@@ -164,6 +148,8 @@ mod tests {
                 log.display()
             ),
         );
+        let other = script(&dir, "other", "echo 2.32.0");
+
         let cli = Cli::new("hello", hello, says_hello);
         for _ in 0..2 {
             let output = cli.run_ok(&["list"], VERSION_TIMEOUT).await.unwrap();
@@ -172,6 +158,16 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(log).unwrap(),
             "--version\nlist\nlist\n"
+        );
+
+        let cli = Cli::new("hello", other.clone(), says_hello);
+        let error = cli.run(&["list"], VERSION_TIMEOUT).await.err().unwrap();
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "{} is not hello: --version printed \"2.32.0\"",
+                other.display()
+            )
         );
         std::fs::remove_dir_all(dir).unwrap();
     }
