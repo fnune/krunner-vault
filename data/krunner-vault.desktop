@@ -1,0 +1,15 @@
+[Desktop Entry]
+Name=Password vault
+Comment=Search your password managers and copy passwords
+Type=Service
+Icon=dialog-password
+X-KDE-ServiceTypes=Plasma/Runner
+X-KDE-PluginInfo-Name=krunner-vault
+X-KDE-PluginInfo-Version=@version@
+X-KDE-PluginInfo-License=MIT
+X-KDE-PluginInfo-Website=https://git.fnune.com/fnune/krunner-vault
+X-KDE-PluginInfo-EnabledByDefault=true
+X-Plasma-API=DBus2
+X-Plasma-DBusRunner-Service=com.fnune.KRunnerVault
+X-Plasma-DBusRunner-Path=/runner
+X-Plasma-Request-Actions-Once=true

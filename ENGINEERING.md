@@ -52,8 +52,12 @@ The plugin answers a search and gets out of the way. It never prompts on its own
 ## Facts the code relies on
 
 - KRunner talks to D-Bus runners through `org.kde.krunner1`, registered by a desktop file in `share/krunner/dbusplugins/` with `X-Plasma-API=DBus`.
-- A background process can set the Wayland clipboard only through a data-control protocol: `ext-data-control-v1` on KWin from Plasma 6.3, `zwlr-data-control-unstable-v1` on older KWin.
+- KRunner calls `Config` only when the plugin file says `X-Plasma-API=DBus2`, and skips the trigger-word filter in single-runner mode (`displaySingleRunner`), so `Match` must handle queries with and without a trigger.
+- A background process can set the Wayland clipboard only through a data-control protocol: `ext-data-control-v1` on KWin from Plasma 6.4, `wlr-data-control-unstable-v1` on KWin from Plasma 5.25.
+- Klipper reads only `x-kde-passwordManagerHint` from a selection that offers it, so its read does not count as a paste.
 - Bitwarden encrypts item names, so nothing is searchable before the first unlock of a session.
+- `rbw list` and `rbw get` start the pinentry when the vault is locked; `rbw unlocked` never does, and reports a stopped agent as "agent not running".
+- rbw keeps the master-password re-prompt flag unencrypted in its cache database, and its agent prompts for the master password whenever such an item is decrypted.
 
 ## Checks
 

@@ -1,19 +1,84 @@
 # krunner-vault
 
-A KRunner plugin that searches your password managers and copies a secret to the clipboard. It runs as a D-Bus runner on KDE Plasma 6 under Wayland.
+A KRunner plugin that searches your password managers and copies a secret to the clipboard. It runs as a D-Bus runner on KDE Plasma 6 under Wayland. The first supported password manager is [rbw](https://github.com/doy/rbw), an unofficial Bitwarden client.
 
-It is in early development and does not work yet.
+## What it does
 
-## Planned behaviour
+- Type `bw github` in KRunner, or open KRunner showing only this plugin with `krunner-vault show` and type `github`.
+- Enter copies the password of a login. The buttons on a result copy the username, copy the one-time code when the item has one, and open the item in the Bitwarden web vault. Enter on a secure note, card or identity opens it in the web vault.
+- Copied passwords and codes carry KDE's password hint, so Klipper keeps them out of its history. They are cleared from the clipboard half a second after the first paste, or after 30 seconds.
+- After you unlock once in a session, items stay searchable when the vault locks again. Picking one asks for your master password through rbw's pinentry.
+- `bw` on its own offers to unlock, lock or sync the vault.
+- Results show the website's icon, fetched from Bitwarden's icon service and kept in `$XDG_RUNTIME_DIR`, which is wiped at logout.
 
-- Searches several password managers at once. The first backend is [rbw](https://github.com/doy/rbw), an unofficial Bitwarden client.
-- Copies passwords, usernames and one-time codes. Copied secrets carry KDE's password hint, so Klipper keeps them out of its history, and are cleared from the clipboard once pasted or after a timeout.
-- Keeps item names searchable in memory after a vault locks, and asks to unlock only when you pick an item.
-- Never handles your master password: unlocking goes through the password manager's own prompt.
+It never sees your master password, and it never writes a secret to disk.
+
+## Requirements
+
+- KDE Plasma 6 on Wayland. Tested on Plasma 6.8. The clipboard uses `ext-data-control-v1` (KWin from Plasma 6.4) or `wlr-data-control-unstable-v1` (KWin from Plasma 5.25).
+- rbw, tested with 1.15, logged in and with a graphical pinentry such as `pinentry-qt`.
+- `curl` for website icons, which the Nix package provides.
+
+## Install with home-manager
+
+```nix
+{
+  inputs.krunner-vault.url = "git+ssh://git@git.fnune.com/fnune/krunner-vault";
+
+  # in a home-manager configuration
+  imports = [ inputs.krunner-vault.homeManagerModules.default ];
+  programs.krunner-vault = {
+    enable = true;
+    settings.source = [
+      {
+        name = "Bitwarden";
+        backend = "rbw";
+        trigger = "bw";
+        command = "${pkgs.rbw}/bin/rbw";
+      }
+    ];
+  };
+}
+```
+
+The module installs the KRunner plugin file and the D-Bus activation file, writes the configuration, and stops a running instance so the next search starts the new one. KRunner loads a newly installed plugin the next time it starts (`kquitapp6 krunner`). To open KRunner showing only this plugin, bind `krunner-vault show` to a global shortcut.
+
+## Configuration
+
+`~/.config/krunner-vault/config.toml`. Every key is optional; without the file, the plugin searches one rbw vault named Bitwarden with the trigger `bw`.
+
+```toml
+[clipboard]
+clear_after_seconds = 30   # 0 keeps secrets until something else is copied
+clear_on_paste = true
+
+[icons]
+websites = true
+service = "https://icons.bitwarden.net"
+
+[[source]]
+name = "Bitwarden"         # shown as the result category
+backend = "rbw"
+trigger = "bw"             # "" mixes this source into every KRunner search
+icon = "dialog-password"   # shown when a result has no website icon
+command = "rbw"            # path to rbw
+profile = ""               # RBW_PROFILE, for a second rbw account
+```
+
+Each `[[source]]` is searched separately, and several can be configured at once. A query that starts with a source's trigger searches only that source. When every source has a trigger, KRunner only asks the plugin about queries that start with one, and `krunner-vault show` searches all sources without one.
+
+## Privacy
+
+- Item names, usernames, URLs and folders are kept in memory after the vault locks, so that you can search before unlocking. They are dropped when the rbw agent stops.
+- To know which items have a one-time code, the plugin reads each login once with `rbw get` while the vault is unlocked, and keeps only whether a code exists. It skips items that ask for the master password again.
+- Website icons tell Bitwarden's icon service which websites you search for, as the official Bitwarden apps do. Set `icons.websites = false` to turn them off.
 
 ## Development
 
-`nix develop` sets up the toolchain, or `direnv allow` with the `.envrc` of your choice. `just` lists the recipes, and `just check` runs formatting, lint and tests.
+`nix develop` sets up the toolchain, or `direnv allow` with the `.envrc` of your choice. `just` lists the recipes:
+
+- `just check` runs formatting, clippy and the unit tests.
+- `just test-desktop` tests the clipboard against the running Wayland session and Klipper. It overwrites the clipboard.
 
 ## License
 

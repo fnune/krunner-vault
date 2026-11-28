@@ -10,6 +10,10 @@ lint:
 test:
     cargo test
 
+# Clipboard tests against the running Wayland session; they overwrite the clipboard
+test-desktop:
+    cargo test -- --ignored --test-threads=1
+
 update:
     cargo update
     nix flake update

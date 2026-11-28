@@ -5,8 +5,16 @@ A KRunner D-Bus plugin that searches password managers and copies secrets to the
 ## Map
 
 - `src/main.rs`: the composition root, where the configured backends, the clipboard and the D-Bus runner are wired.
+- `src/runner.rs`: query scoping, per-source lock state and index, the one-time-code scan, and what each action does. Tests with fakes in `src/runner/tests.rs`.
+- `src/backend.rs`: the `Backend` trait a password manager implements. `src/rbw.rs` implements it with the rbw CLI.
+- `src/index.rs`: search and ranking over item metadata.
+- `src/clipboard.rs`: the Wayland thread that owns the selection and clears it.
+- `src/dbus.rs`: the `org.kde.krunner1` interface. `src/desktop.rs`: notifications, the OpenURI portal and `displaySingleRunner`.
+- `src/icons.rs`: website icons fetched with curl into `$XDG_RUNTIME_DIR`.
+- `data/`: the KRunner plugin file and the D-Bus activation file. `nix/module.nix`: the home-manager module.
 
 ## Before calling work done
 
 - `just check`
+- `just test-desktop` after a change to the clipboard, in a Wayland session with wl-paste.
 - A change to dependencies updates `Cargo.lock`, and `nix build` still succeeds.
