@@ -1,0 +1,68 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  wait-for-ci:
+    runs-on: ubuntu-26.04
+    permissions:
+      checks: read
+    steps:
+      - name: Wait for CI to pass
+        run: |
+          for _ in {1..90}; do
+            STATUS=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/check-runs" \
+              --jq '.check_runs
+                    | map(select(.name != "wait-for-ci" and .name != "release"))
+                    | group_by(.name)
+                    | map(max_by(.id))
+                    | if length == 0 then "pending"
+                      elif any(.status != "completed") then "pending"
+                      elif any(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out") then "failure"
+                      else "success" end')
+            echo "CI status: $STATUS"
+            if [ "$STATUS" = "success" ]; then
+              exit 0
+            elif [ "$STATUS" = "failure" ]; then
+              exit 1
+            fi
+            sleep 10
+          done
+          echo "Timed out waiting for CI"
+          exit 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  release:
+    needs: wait-for-ci
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check that Cargo.toml matches the tag
+        run: |
+          version="$(grep --max-count=1 '^version = ' Cargo.toml | cut --delimiter='"' --fields=2)"
+          if [ "v$version" != "${GITHUB_REF_NAME}" ]; then
+            echo "Cargo.toml has version $version, but the tag is ${GITHUB_REF_NAME}"
+            exit 1
+          fi
+      - name: Archive, attest and publish the source
+        uses: fnune/ci@89fe6fc6a28570ae8e1c8996029ecc9c16291b7a
+        with:
+          command: just release-files ${{ github.ref_name }}
+          release: true

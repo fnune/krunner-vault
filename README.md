@@ -73,7 +73,7 @@ websites = false
 
 ```nix
 {
-  inputs.krunner-vault.url = "git+ssh://git@git.fnune.com/fnune/krunner-vault";
+  inputs.krunner-vault.url = "github:fnune/krunner-vault";
 
   # in a home-manager configuration
   imports = [ inputs.krunner-vault.homeManagerModules.default ];

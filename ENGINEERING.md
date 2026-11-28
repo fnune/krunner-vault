@@ -4,7 +4,7 @@
 
 - Rust, pinned in `rust-toolchain.toml`: one static-ish binary with no runtime to drift underneath it.
 - cargo, `cargo fmt`, `cargo clippy` with warnings as errors, and `cargo test`.
-- Installed through the Nix flake, which home.nix pins as an input. Tagged releases with git-cliff changelogs; no binary artifacts.
+- Installed through the Nix flake and its home-manager module. Tagged releases with git-cliff changelogs and a source archive; no binary artifacts.
 - Dependencies are updated by hand with `just update`.
 
 ## Calm tool

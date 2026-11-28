@@ -23,6 +23,12 @@ update:
     nix flake update
     just check
 
+# The source archive a release publishes, written to dist/
+release-files tag:
+    rm --recursive --force dist
+    mkdir dist
+    git archive --format=tar.gz --prefix="krunner-vault-{{ tag }}/" --output="dist/krunner-vault-{{ tag }}.tar.gz" "{{ tag }}"
+
 release-create version:
     #!/usr/bin/env bash
     set -euo pipefail
