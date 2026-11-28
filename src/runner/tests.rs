@@ -568,3 +568,44 @@ async fn a_slow_list_keeps_running_across_searches() {
     let lists = h.backend.calls().iter().filter(|c| *c == "list").count();
     assert_eq!(lists, 1);
 }
+
+#[derive(Default)]
+struct SlowIcons(Mutex<HashSet<String>>);
+
+impl Icons for SlowIcons {
+    fn lookup(&self, _: &str, host: &str) -> Option<String> {
+        self.0
+            .lock()
+            .unwrap()
+            .contains(host)
+            .then(|| format!("/icons/{host}.png"))
+    }
+
+    fn wait<'a>(&'a self, _: &'a str, hosts: &'a [String], _: Duration) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            self.0.lock().unwrap().extend(hosts.iter().cloned());
+        })
+    }
+}
+
+#[tokio::test]
+async fn the_first_search_waits_for_its_icons() {
+    let backend = FakeBackend::default();
+    backend.world().items = vec![Item {
+        uris: vec!["https://github.com/login".into()],
+        ..login("1", "GitHub", None)
+    }];
+    backend.set_lock(LockState::Unlocked);
+    let runner = Runner::new(
+        vec![Source::new(
+            &source_config("Bitwarden", Some("bw")),
+            Arc::new(backend),
+        )],
+        Arc::new(FakeClipboard::default()),
+        Arc::new(FakeDesktop::default()),
+        Arc::new(SlowIcons::default()),
+        None,
+    );
+    let found = runner.find("bw git").await;
+    assert_eq!(found[0].icon, "/icons/github.com.png");
+}

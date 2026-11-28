@@ -7,15 +7,23 @@ use std::time::Duration;
 
 use tokio::process::Command;
 
+use crate::backend::BoxFuture;
+
 const CURL: &str = match option_env!("KRUNNER_VAULT_CURL") {
     Some(path) => path,
     None => "curl",
 };
 const FETCH_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_BYTES: usize = 256 * 1024;
+const EXTENSIONS: [&str; 5] = ["png", "ico", "jpg", "gif", "webp"];
+const POLL: Duration = Duration::from_millis(25);
 
 pub trait Icons: Send + Sync {
     fn lookup(&self, service: &str, host: &str) -> Option<String>;
+
+    fn wait<'a>(&'a self, _: &'a str, _: &'a [String], _: Duration) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
 }
 
 pub struct NoIcons;
@@ -57,16 +65,20 @@ impl Websites {
 impl Icons for Websites {
     fn lookup(&self, service: &str, host: &str) -> Option<String> {
         let key = format!("{service} {host}");
+        let dir = self.dir.join(service_dir(service));
         let mut slots = self.slots.lock().expect("icon cache lock");
         match slots.get(&key) {
             Some(Slot::Ready(path)) => return Some(path.to_string_lossy().into_owned()),
             Some(Slot::Pending | Slot::Missing) => return None,
             None => {}
         }
+        if let Some(path) = stored(&dir, host) {
+            slots.insert(key, Slot::Ready(path.clone()));
+            return Some(path.to_string_lossy().into_owned());
+        }
         slots.insert(key.clone(), Slot::Pending);
         drop(slots);
         let url = service.replace("{host}", host);
-        let dir = self.dir.join(service_dir(service));
         let host = host.to_string();
         let slots = self.slots.clone();
         tokio::spawn(async move {
@@ -81,6 +93,45 @@ impl Icons for Websites {
         });
         None
     }
+
+    fn wait<'a>(
+        &'a self,
+        service: &'a str,
+        hosts: &'a [String],
+        limit: Duration,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            for host in hosts {
+                self.lookup(service, host);
+            }
+            let deadline = tokio::time::Instant::now() + limit;
+            while hosts.iter().any(|host| self.pending(service, host))
+                && tokio::time::Instant::now() < deadline
+            {
+                tokio::time::sleep(POLL).await;
+            }
+        })
+    }
+}
+
+impl Websites {
+    fn pending(&self, service: &str, host: &str) -> bool {
+        matches!(
+            self.slots
+                .lock()
+                .expect("icon cache lock")
+                .get(&format!("{service} {host}")),
+            Some(Slot::Pending)
+        )
+    }
+}
+
+fn stored(dir: &std::path::Path, host: &str) -> Option<PathBuf> {
+    let stem = file_stem(host)?;
+    EXTENSIONS
+        .iter()
+        .map(|extension| dir.join(format!("{stem}.{extension}")))
+        .find(|path| path.is_file())
 }
 
 async fn fetch(url: &str) -> Option<Vec<u8>> {
@@ -190,6 +241,17 @@ mod tests {
             "c.1password.com"
         );
         assert_eq!(service_dir("https://user@x/{host}"), "other");
+    }
+
+    #[test]
+    fn finds_icons_already_on_disk() {
+        let dir = std::env::temp_dir().join(format!("krunner-vault-icons-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("github.com.ico"), [0, 0, 1, 0]).unwrap();
+        assert_eq!(stored(&dir, "github.com"), Some(dir.join("github.com.ico")));
+        assert_eq!(stored(&dir, "gitlab.com"), None);
+        assert_eq!(stored(&dir, "../github.com"), None);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

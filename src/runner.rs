@@ -22,6 +22,7 @@ const STATE_TTL: Duration = Duration::from_secs(2);
 const LIST_TTL: Duration = Duration::from_secs(300);
 const SOURCE_TIMEOUT: Duration = Duration::from_secs(3);
 const REFRESH_WAIT: Duration = Duration::from_secs(1);
+const ICON_WAIT: Duration = Duration::from_millis(500);
 const RESULT_LIMIT: usize = 20;
 const MIN_UNTRIGGERED_LETTERS: i32 = 3;
 
@@ -563,8 +564,17 @@ async fn find_in(
             format!("Unlock {} to search it", source.name),
         )];
     }
-    index::search(&entries, terms, RESULT_LIMIT)
-        .into_iter()
+    let hits = index::search(&entries, terms, RESULT_LIMIT);
+    let icon_service = source.state().icon_service.clone();
+    if let Some(service) = icon_service {
+        let hosts: Vec<String> = hits
+            .iter()
+            .filter_map(|hit| entries[hit.index].website())
+            .filter_map(|url| index::host(&url))
+            .collect();
+        icons.wait(&service, &hosts, ICON_WAIT).await;
+    }
+    hits.into_iter()
         .enumerate()
         .map(|(rank, hit)| {
             let entry = &entries[hit.index];
