@@ -58,6 +58,7 @@ The plugin answers a search and gets out of the way. It never prompts on its own
 - Bitwarden encrypts item names, so nothing is searchable before the first unlock of a session.
 - `rbw list` and `rbw get` start the pinentry when the vault is locked; `rbw unlocked` never does, and reports a stopped agent as "agent not running".
 - rbw keeps the master-password re-prompt flag unencrypted in its cache database, and its agent prompts for the master password whenever such an item is decrypted.
+- `rbw --version` prints `rbw <version>`; `op --version` prints only the version, such as `2.32.0`.
 - `op whoami` never prompts. It fails with "account is not signed in" when the CLI is not authorized, and with "connecting to desktop app" when the 1Password app is not running.
 - With the app integration, `op signin` asks through the 1Password app, and the authorization covers later `op` commands started by the same process.
 - `op item list --format json` gives each item's `id`, `title`, `vault`, `category`, `additional_information` (the username for a login) and `urls`. `op read op://<vault>/<item>/<field>` accepts IDs, and a login's fields have the IDs `username` and `password`.

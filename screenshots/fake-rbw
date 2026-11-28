@@ -5,6 +5,7 @@ vault="$(dirname "$(readlink -f "$0")")/vault.json"
 state="${FAKE_RBW_STATE:?FAKE_RBW_STATE must name a file that holds locked or unlocked}"
 
 case "$1" in
+    --version) echo "rbw 1.15.0" ;;
     unlocked)
         if [ "$(cat "$state")" != unlocked ]; then
             echo "rbw unlocked: agent is locked" >&2

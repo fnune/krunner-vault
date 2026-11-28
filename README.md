@@ -121,6 +121,8 @@ account = ""               # op's --account, when op knows several accounts
 
 In 1Password, a result's folder is its vault.
 
+Before a source's first command, the plugin runs `<command> --version` and refuses a command that is not the backend's CLI: rbw prints `rbw <version>`, and `op` prints a bare version such as `2.32.0`.
+
 Each `[[source]]` is searched separately, and several can be configured at once. A query that starts with a source's trigger searches only that source. When every source has a trigger, KRunner only asks the plugin about queries that start with one, and `krunner-vault show` searches all sources without one.
 
 ## Privacy

@@ -19,7 +19,7 @@ pub struct OnePassword {
 
 impl OnePassword {
     pub fn new(config: &OnePasswordConfig) -> Self {
-        let mut cli = Cli::new("op", config.command.clone());
+        let mut cli = Cli::new("op", config.command.clone(), is_op_version);
         if let Some(account) = &config.account {
             cli = cli.arg("--account").arg(account.clone());
         }
@@ -123,6 +123,16 @@ impl Backend for OnePassword {
     fn icon_service(&self) -> BoxFuture<'_, Result<String>> {
         Box::pin(async { Ok(ICONS.into()) })
     }
+}
+
+fn is_op_version(version: &str) -> bool {
+    !version.contains(char::is_whitespace)
+        && version
+            .split(['.', '-'])
+            .next()
+            .and_then(|major| major.parse::<u32>().ok())
+            .is_some_and(|major| major >= 2)
+        && version.contains('.')
 }
 
 fn lock_state(success: bool, stderr: &str) -> LockState {
@@ -257,6 +267,16 @@ fn item_link(account: &Account, vault: &str, item: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recognises_op_by_its_bare_version() {
+        assert!(is_op_version("2.32.0"));
+        assert!(is_op_version("2.30.0-beta.01"));
+        assert!(!is_op_version("1.12.4"));
+        assert!(!is_op_version("rbw 1.15.0"));
+        assert!(!is_op_version("2"));
+        assert!(!is_op_version(""));
+    }
 
     #[test]
     fn signed_out_is_locked_and_a_missing_app_is_stopped() {

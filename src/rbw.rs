@@ -22,7 +22,7 @@ pub struct Rbw {
 
 impl Rbw {
     pub fn new(config: &RbwConfig) -> Self {
-        let mut cli = Cli::new("rbw", config.command.clone());
+        let mut cli = Cli::new("rbw", config.command.clone(), is_rbw_version);
         if let Some(profile) = &config.profile {
             cli = cli.env("RBW_PROFILE", profile.clone());
         }
@@ -139,6 +139,10 @@ impl Rbw {
         let stdout = self.cli.run_ok(&["config", "show"], QUICK).await?;
         serde_json::from_slice(&stdout).map_err(|e| Error::new(format!("reading rbw config: {e}")))
     }
+}
+
+fn is_rbw_version(version: &str) -> bool {
+    version.starts_with("rbw ")
 }
 
 fn lock_state(success: bool, stderr: &str) -> LockState {
@@ -327,6 +331,13 @@ fn icon_service(settings: &RbwSettings) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recognises_rbw_by_its_version_line() {
+        assert!(is_rbw_version("rbw 1.15.0"));
+        assert!(!is_rbw_version("2.32.0"));
+        assert!(!is_rbw_version(""));
+    }
 
     #[test]
     fn agent_not_running_means_stopped_not_locked() {
