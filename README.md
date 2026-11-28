@@ -55,7 +55,12 @@ Fetched from the source's icon service and stored in `$XDG_RUNTIME_DIR/krunner-v
 | `rbw`, any other `base_url`, such as Vaultwarden | `<base_url>/icons/{host}/icon.png`                              |
 | `1password`                                      | `https://c.1password.com/richicons/images/login/120/{host}.png` |
 
-A source's `icon_service` overrides the default.
+A source's `icon_service` overrides the default. `websites = false` under `[icons]` turns website icons off for every source:
+
+```toml
+[icons]
+websites = false
+```
 
 ## Requirements
 
