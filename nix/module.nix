@@ -40,6 +40,10 @@ in
 
     home.activation.restartKrunnerVault = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
       run ${pkgs.procps}/bin/pkill --exact krunner-vault || true
+      if [ -n "''${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
+        run ${pkgs.dbus}/bin/dbus-send --session --type=method_call --dest=org.freedesktop.DBus \
+          /org/freedesktop/DBus org.freedesktop.DBus.ReloadConfig || true
+      fi
     '';
   };
 }
