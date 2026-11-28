@@ -2,13 +2,24 @@
 
 A KRunner plugin that searches your password managers and copies a secret to the clipboard. It runs as a D-Bus runner on KDE Plasma 6 under Wayland. The first supported password manager is [rbw](https://github.com/doy/rbw), an unofficial Bitwarden client.
 
+![Searching for "git" shows GitHub, GitLab and a self-hosted Git server, and buttons to open the item, copy the username, copy the password and copy the one-time code](docs/screenshots/search.png)
+
 ## What it does
 
 - Type `bw github` in KRunner, or open KRunner showing only this plugin with `krunner-vault show` and type `github`.
-- Enter copies the password of a login. The buttons on a result copy the username, copy the one-time code when the item has one, and open the item in the Bitwarden web vault. Enter on a secure note, card or identity opens it in the web vault.
+- Enter copies the password of a login. The buttons on a result open the item in the Bitwarden web vault, copy the username, copy the password, and copy the one-time code when the item has one. Enter on a secure note, card or identity opens it in the web vault.
 - KRunner shows a result's buttons when the result is selected. Tab moves through them and Enter runs the highlighted one; Shift+Enter runs the first, "Open in vault".
+
+    ![Searching for "mail" shows Proton Mail with a button for its one-time code, and Fastmail](docs/screenshots/one-time-code.png)
+
 - Copied passwords and codes carry KDE's password hint, so Klipper keeps them out of its history. They are cleared from the clipboard half a second after the first paste, or after 30 seconds.
+
+    ![After copying GitHub's username and then its password, Klipper keeps only the username and says the clipboard holds sensitive data](docs/screenshots/clipboard.png)
+
 - After you unlock once in a session, items stay searchable when the vault locks again. Picking one asks for your master password through rbw's pinentry.
+
+    ![A search while the vault is locked still shows GitHub, marked "locked"](docs/screenshots/locked.png)
+
 - `bw` on its own offers to unlock, lock or sync the vault.
 - Results show the website's icon, fetched from Bitwarden's icon service and kept in `$XDG_RUNTIME_DIR`, which is wiped at logout.
 
@@ -80,7 +91,10 @@ Each `[[source]]` is searched separately, and several can be configured at once.
 
 - `just check` runs formatting, clippy and the unit tests.
 - `just test-desktop` tests the clipboard against the running Wayland session and Klipper. It overwrites the clipboard.
+- `just screenshots` regenerates the screenshots in `docs/screenshots` from a fake vault, in a KWin session of its own that never shows on screen.
 
 ## License
 
 MIT, see [LICENSE](LICENSE).
+
+The screenshots' background is Plasma's default wallpaper, Hanabi by Krystian Zajdel, under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).

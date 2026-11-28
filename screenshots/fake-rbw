@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+vault="$(dirname "$(readlink -f "$0")")/vault.json"
+state="${FAKE_RBW_STATE:?FAKE_RBW_STATE must name a file that holds locked or unlocked}"
+
+case "$1" in
+    unlocked)
+        if [ "$(cat "$state")" != unlocked ]; then
+            echo "rbw unlocked: agent is locked" >&2
+            exit 1
+        fi
+        ;;
+    unlock) echo unlocked >"$state" ;;
+    lock) echo locked >"$state" ;;
+    sync) ;;
+    list) jq '[.[] | {id, name, user, folder, uris, type}]' "$vault" ;;
+    get)
+        jq --arg id "$3" \
+            '.[] | select(.id == $id) | {id, name, data: {username: .user, password, totp}}' \
+            "$vault"
+        ;;
+    code) echo 492039 ;;
+    config) echo '{"base_url": null, "ui_url": null}' ;;
+    *)
+        echo "fake-rbw: unsupported command $1" >&2
+        exit 1
+        ;;
+esac

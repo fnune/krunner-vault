@@ -1,0 +1,96 @@
+[
+  {
+    "id": "0b6c1f0e-1d2a-4a8e-9f3b-000000000001",
+    "name": "GitHub",
+    "user": "alex@example.com",
+    "folder": "Development",
+    "uris": [
+      "https://github.com/login"
+    ],
+    "type": "Login",
+    "password": "correct-horse-battery-staple",
+    "totp": "JBSWY3DPEHPK3PXP"
+  },
+  {
+    "id": "0b6c1f0e-1d2a-4a8e-9f3b-000000000002",
+    "name": "GitLab",
+    "user": "alex",
+    "folder": "Development",
+    "uris": [
+      "https://gitlab.com/users/sign_in"
+    ],
+    "type": "Login",
+    "password": "correct-horse-battery-staple",
+    "totp": null
+  },
+  {
+    "id": "0b6c1f0e-1d2a-4a8e-9f3b-000000000003",
+    "name": "Codeberg",
+    "user": "alex",
+    "folder": "Development",
+    "uris": [
+      "https://codeberg.org"
+    ],
+    "type": "Login",
+    "password": "correct-horse-battery-staple",
+    "totp": null
+  },
+  {
+    "id": "0b6c1f0e-1d2a-4a8e-9f3b-000000000004",
+    "name": "Proton Mail",
+    "user": "alex@proton.me",
+    "folder": "Email",
+    "uris": [
+      "https://account.proton.me/login"
+    ],
+    "type": "Login",
+    "password": "correct-horse-battery-staple",
+    "totp": "JBSWY3DPEHPK3PXP"
+  },
+  {
+    "id": "0b6c1f0e-1d2a-4a8e-9f3b-000000000005",
+    "name": "Fastmail",
+    "user": "alex@fastmail.com",
+    "folder": "Email",
+    "uris": [
+      "https://www.fastmail.com"
+    ],
+    "type": "Login",
+    "password": "correct-horse-battery-staple",
+    "totp": null
+  },
+  {
+    "id": "0b6c1f0e-1d2a-4a8e-9f3b-000000000006",
+    "name": "Git server",
+    "user": "alex",
+    "folder": "Development",
+    "uris": [
+      "https://git.example.com"
+    ],
+    "type": "Login",
+    "password": "correct-horse-battery-staple",
+    "totp": null
+  },
+  {
+    "id": "0b6c1f0e-1d2a-4a8e-9f3b-000000000007",
+    "name": "Wikipedia",
+    "user": "Alex",
+    "folder": null,
+    "uris": [
+      "https://en.wikipedia.org"
+    ],
+    "type": "Login",
+    "password": "correct-horse-battery-staple",
+    "totp": null
+  },
+  {
+    "id": "0b6c1f0e-1d2a-4a8e-9f3b-000000000008",
+    "name": "Home Wi-Fi",
+    "user": null,
+    "folder": null,
+    "uris": [],
+    "type": "Note",
+    "password": null,
+    "totp": null
+  }
+]

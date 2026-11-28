@@ -14,6 +14,10 @@ test:
 test-desktop:
     cargo test -- --ignored --test-threads=1
 
+# README screenshots from a fake vault, in a nested KWin session that never shows on screen
+screenshots:
+    screenshots/take.sh
+
 update:
     cargo update
     nix flake update

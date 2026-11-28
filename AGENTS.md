@@ -12,6 +12,7 @@ A KRunner D-Bus plugin that searches password managers and copies secrets to the
 - `src/dbus.rs`: the `org.kde.krunner1` interface. `src/desktop.rs`: notifications, the OpenURI portal and `displaySingleRunner`.
 - `src/icons.rs`: website icons fetched with curl into `$XDG_RUNTIME_DIR`.
 - `data/`: the KRunner plugin file and the D-Bus activation file. `nix/module.nix`: the home-manager module.
+- `screenshots/`: `just screenshots`, which starts a nested KWin with its own session bus and a fake rbw (`fake-rbw`, `vault.json`) and writes `docs/screenshots`.
 
 ## Before calling work done
 

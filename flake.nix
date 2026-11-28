@@ -66,6 +66,7 @@
           packages = [
             (pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml)
             pkgs.git-cliff
+            pkgs.imagemagick
             pkgs.jq
             pkgs.just
             pkgs.prek
