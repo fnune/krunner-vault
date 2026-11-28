@@ -501,7 +501,8 @@ async fn find_in(
     }
     index::search(&entries, terms, RESULT_LIMIT)
         .into_iter()
-        .map(|hit| {
+        .enumerate()
+        .map(|(rank, hit)| {
             let entry = &entries[hit.index];
             item_match(
                 index,
@@ -510,11 +511,15 @@ async fn find_in(
                 totp.get(&entry.item.id).copied(),
                 lock,
                 icons,
-                hit.score,
+                ranked_relevance(hit.score, rank),
                 explicit,
             )
         })
         .collect()
+}
+
+pub fn ranked_relevance(score: f64, rank: usize) -> f64 {
+    score * (1.0 - rank as f64 * 0.001)
 }
 
 fn category_relevance(explicit: bool) -> i32 {

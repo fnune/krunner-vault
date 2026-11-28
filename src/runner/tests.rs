@@ -467,3 +467,22 @@ async fn a_configuration_problem_is_shown_instead_of_results() {
     let found = runner.find("anything").await;
     assert_eq!(found[0].subtext, "two sources are named \"A\"");
 }
+
+#[test]
+fn relevance_keeps_the_search_order_when_scores_tie() {
+    assert!(ranked_relevance(1.0, 0) > ranked_relevance(1.0, 1));
+    assert!(ranked_relevance(1.0, 19) > ranked_relevance(0.9, 0));
+}
+
+#[tokio::test]
+async fn results_reach_krunner_in_search_order() {
+    let h = harness(vec![
+        login("1", "Git recovery", None),
+        login("2", "GitHub", None),
+        login("3", "GitLab", None),
+    ]);
+    h.backend.set_lock(LockState::Unlocked);
+    let found = h.runner.find("bw git").await;
+    assert_eq!(texts(&found), vec!["GitHub", "GitLab", "Git recovery"]);
+    assert!(found.windows(2).all(|w| w[0].relevance > w[1].relevance));
+}
