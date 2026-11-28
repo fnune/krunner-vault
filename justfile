@@ -44,6 +44,7 @@ release-create version:
     jj new main
     sed -i '0,/^version = ".*"/s//version = "{{ version }}"/' Cargo.toml
     cargo update --workspace --quiet
+    touch CHANGELOG.md
     git-cliff --tag "v{{ version }}" --unreleased --prepend CHANGELOG.md
     jj commit -m "chore(release): release v{{ version }}"
     jj bookmark set main -r @-
