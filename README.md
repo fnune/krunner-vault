@@ -111,7 +111,7 @@ backend = "rbw"
 trigger = "bw"             # "" mixes this source into every KRunner search
 icon = "dialog-password"   # shown when a result has no website icon
 icon_service = ""          # https URL with {host}; "" uses the default for the server
-command = "rbw"            # path to rbw
+command = "rbw"            # program name or absolute path
 profile = ""               # RBW_PROFILE, for a second rbw account
 
 [[source]]
@@ -120,9 +120,11 @@ backend = "1password"
 trigger = "1p"
 icon = "dialog-password"
 icon_service = ""
-command = "op"             # path to op
+command = "op"             # program name or absolute path
 account = ""               # op's --account, when op knows several accounts
 ```
+
+`command` is a program name, looked up in the plugin's `PATH`, or an absolute path. D-Bus starts the plugin, so its `PATH` can differ from your shell's. It is run without a shell, so it takes no arguments or environment variables; `profile` and `account` cover those.
 
 In 1Password, a result's folder is its vault.
 
