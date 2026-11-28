@@ -13,6 +13,7 @@ use crate::icons::Icons;
 use crate::index::{self, Entry};
 
 pub const ACTION_USERNAME: &str = "username";
+pub const ACTION_PASSWORD: &str = "password";
 pub const ACTION_TOTP: &str = "totp";
 pub const ACTION_OPEN: &str = "open";
 
@@ -45,9 +46,10 @@ pub struct RunnerConfig {
 
 pub fn actions() -> Vec<(String, String, String)> {
     [
-        (ACTION_USERNAME, "Copy username", "user"),
-        (ACTION_TOTP, "Copy one-time code", "clock"),
         (ACTION_OPEN, "Open in vault", "open-link"),
+        (ACTION_USERNAME, "Copy username", "user"),
+        (ACTION_PASSWORD, "Copy password", "password-copy"),
+        (ACTION_TOTP, "Copy one-time code", "clock"),
     ]
     .into_iter()
     .map(|(id, text, icon)| (id.into(), text.into(), icon.into()))
@@ -156,6 +158,7 @@ fn action_for(kind: Kind, action_id: &str) -> Option<Action> {
         "" if kind == Kind::Login => Some(Action::Copy(Target::Password)),
         "" => Some(Action::Open),
         ACTION_USERNAME => Some(Action::Copy(Target::Username)),
+        ACTION_PASSWORD => Some(Action::Copy(Target::Password)),
         ACTION_TOTP => Some(Action::Copy(Target::Totp)),
         ACTION_OPEN => Some(Action::Open),
         _ => None,
@@ -554,13 +557,14 @@ fn item_match(
     }
     let mut actions = Vec::new();
     if item.kind == Kind::Login {
+        actions.push(ACTION_OPEN.to_string());
         if item.user.is_some() {
             actions.push(ACTION_USERNAME.to_string());
         }
+        actions.push(ACTION_PASSWORD.to_string());
         if has_totp == Some(true) {
             actions.push(ACTION_TOTP.to_string());
         }
-        actions.push(ACTION_OPEN.to_string());
     }
     let icon = entry
         .website()

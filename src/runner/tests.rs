@@ -286,6 +286,10 @@ fn enter_copies_a_login_password_and_opens_other_kinds() {
     assert_eq!(action_for(Kind::Note, ""), Some(Action::Open));
     assert_eq!(action_for(Kind::Card, ""), Some(Action::Open));
     assert_eq!(
+        action_for(Kind::Login, ACTION_PASSWORD),
+        Some(Action::Copy(Target::Password))
+    );
+    assert_eq!(
         action_for(Kind::Login, ACTION_TOTP),
         Some(Action::Copy(Target::Totp))
     );
@@ -393,10 +397,10 @@ async fn the_totp_button_appears_only_on_items_known_to_have_a_code() {
     };
     assert_eq!(
         actions("GitHub"),
-        vec![ACTION_USERNAME, ACTION_TOTP, ACTION_OPEN]
+        vec![ACTION_OPEN, ACTION_USERNAME, ACTION_PASSWORD, ACTION_TOTP]
     );
-    assert_eq!(actions("Gitea"), vec![ACTION_OPEN]);
-    assert_eq!(actions("Git server"), vec![ACTION_OPEN]);
+    assert_eq!(actions("Gitea"), vec![ACTION_OPEN, ACTION_PASSWORD]);
+    assert_eq!(actions("Git server"), vec![ACTION_OPEN, ACTION_PASSWORD]);
     assert!(!h.backend.calls().contains(&"details 3".to_string()));
 }
 
