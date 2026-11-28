@@ -45,9 +45,9 @@ pub struct RunnerConfig {
 
 pub fn actions() -> Vec<(String, String, String)> {
     [
-        (ACTION_USERNAME, "Copy username", "edit-copy"),
-        (ACTION_TOTP, "Copy one-time code", "chronometer"),
-        (ACTION_OPEN, "Open in vault", "internet-web-browser"),
+        (ACTION_USERNAME, "Copy username", "user"),
+        (ACTION_TOTP, "Copy one-time code", "clock"),
+        (ACTION_OPEN, "Open in vault", "open-link"),
     ]
     .into_iter()
     .map(|(id, text, icon)| (id.into(), text.into(), icon.into()))
