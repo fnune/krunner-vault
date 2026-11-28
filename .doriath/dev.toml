@@ -1,0 +1,11 @@
+description = "krunner-vault: Rust with cargo, built and packaged with Nix"
+modules = ["vcs-readwrite", "docs", "nix"]
+
+[[caches]]
+path = "~/.cargo/registry"
+
+[[caches]]
+path = "~/.cargo/git"
+
+[egress]
+allow = ["index.crates.io", "static.crates.io"]

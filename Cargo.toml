@@ -1,0 +1,12 @@
+[package]
+name = "krunner-vault"
+version = "0.1.0"
+edition = "2024"
+description = "KRunner plugin that searches password managers and copies secrets to the clipboard"
+license = "MIT"
+repository = "https://git.fnune.com/fnune/krunner-vault"
+
+[dependencies]
+
+[profile.release]
+strip = true
