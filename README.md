@@ -6,6 +6,7 @@ A KRunner plugin that searches your password managers and copies a secret to the
 
 - Type `bw github` in KRunner, or open KRunner showing only this plugin with `krunner-vault show` and type `github`.
 - Enter copies the password of a login. The buttons on a result copy the username, copy the one-time code when the item has one, and open the item in the Bitwarden web vault. Enter on a secure note, card or identity opens it in the web vault.
+- KRunner shows a result's buttons when the result is selected. Tab moves through them and Enter runs the highlighted one; Shift+Enter runs the first, which is "Copy username" on a login with a username.
 - Copied passwords and codes carry KDE's password hint, so Klipper keeps them out of its history. They are cleared from the clipboard half a second after the first paste, or after 30 seconds.
 - After you unlock once in a session, items stay searchable when the vault locks again. Picking one asks for your master password through rbw's pinentry.
 - `bw` on its own offers to unlock, lock or sync the vault.
