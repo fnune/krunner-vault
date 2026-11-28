@@ -77,4 +77,5 @@ pub trait Backend: Send + Sync {
     fn lock(&self) -> BoxFuture<'_, Result<()>>;
     fn sync(&self) -> BoxFuture<'_, Result<()>>;
     fn item_url<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<String>>;
+    fn icon_service(&self) -> BoxFuture<'_, Result<String>>;
 }

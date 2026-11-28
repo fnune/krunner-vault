@@ -7,7 +7,7 @@ use zeroize::Zeroizing;
 use super::*;
 use crate::backend::{BoxFuture, Details, Item};
 use crate::config::{BackendConfig, RbwConfig};
-use crate::icons::NoIcons;
+use crate::icons::{Icons, NoIcons};
 
 #[derive(Default)]
 struct World {
@@ -110,6 +110,10 @@ impl Backend for FakeBackend {
     fn item_url<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<String>> {
         Box::pin(async move { Ok(format!("https://vault.example/#/vault?itemId={id}")) })
     }
+
+    fn icon_service(&self) -> BoxFuture<'_, Result<String>> {
+        Box::pin(async { Ok("https://icons.example/{host}.png".into()) })
+    }
 }
 
 #[derive(Default)]
@@ -171,6 +175,7 @@ fn source_config(name: &str, trigger: Option<&str>) -> SourceConfig {
         name: name.into(),
         trigger: trigger.map(Into::into),
         icon: "dialog-password".into(),
+        icon_service: None,
         backend: BackendConfig::Rbw(RbwConfig {
             command: PathBuf::from("rbw"),
             profile: None,
@@ -489,4 +494,56 @@ async fn results_reach_krunner_in_search_order() {
     let found = h.runner.find("bw git").await;
     assert_eq!(texts(&found), vec!["GitHub", "GitLab", "Git recovery"]);
     assert!(found.windows(2).all(|w| w[0].relevance > w[1].relevance));
+}
+
+#[derive(Default)]
+struct RecordingIcons(Mutex<Vec<(String, String)>>);
+
+impl Icons for RecordingIcons {
+    fn lookup(&self, service: &str, host: &str) -> Option<String> {
+        self.0
+            .lock()
+            .unwrap()
+            .push((service.to_string(), host.to_string()));
+        None
+    }
+}
+
+async fn icon_requests(icon_service: Option<&str>) -> Vec<(String, String)> {
+    let backend = FakeBackend::default();
+    backend.world().items = vec![Item {
+        uris: vec!["https://github.com/login".into()],
+        ..login("1", "GitHub", None)
+    }];
+    backend.set_lock(LockState::Unlocked);
+    let icons = Arc::new(RecordingIcons::default());
+    let mut config = source_config("Bitwarden", Some("bw"));
+    config.icon_service = icon_service.map(Into::into);
+    let runner = Runner::new(
+        vec![Source::new(&config, Arc::new(backend))],
+        Arc::new(FakeClipboard::default()),
+        Arc::new(FakeDesktop::default()),
+        icons.clone(),
+        None,
+    );
+    runner.find("bw git").await;
+    icons.0.lock().unwrap().clone()
+}
+
+#[tokio::test]
+async fn website_icons_come_from_the_backend_service_unless_configured() {
+    assert_eq!(
+        icon_requests(None).await,
+        vec![(
+            "https://icons.example/{host}.png".to_string(),
+            "github.com".to_string()
+        )]
+    );
+    assert_eq!(
+        icon_requests(Some("https://vw.example/icons/{host}/icon.png")).await,
+        vec![(
+            "https://vw.example/icons/{host}/icon.png".to_string(),
+            "github.com".to_string()
+        )]
+    );
 }

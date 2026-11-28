@@ -1,0 +1,350 @@
+use std::collections::HashSet;
+use std::time::Duration;
+
+use serde::Deserialize;
+use zeroize::Zeroizing;
+
+use crate::backend::{Backend, BoxFuture, Details, Error, Item, Kind, LockState, Result, Target};
+use crate::cli::Cli;
+use crate::config::OnePasswordConfig;
+
+const QUICK: Duration = Duration::from_secs(15);
+const LIST: Duration = Duration::from_secs(60);
+const UNLOCK: Duration = Duration::from_secs(300);
+const ICONS: &str = "https://c.1password.com/richicons/images/login/120/{host}.png";
+
+pub struct OnePassword {
+    cli: Cli,
+}
+
+impl OnePassword {
+    pub fn new(config: &OnePasswordConfig) -> Self {
+        let mut cli = Cli::new("op", config.command.clone());
+        if let Some(account) = &config.account {
+            cli = cli.arg("--account").arg(account.clone());
+        }
+        OnePassword { cli }
+    }
+}
+
+impl Backend for OnePassword {
+    fn state(&self) -> BoxFuture<'_, Result<LockState>> {
+        Box::pin(async move {
+            let output = self.cli.run(&["whoami"], QUICK).await?;
+            Ok(lock_state(output.success, &output.stderr))
+        })
+    }
+
+    fn list(&self) -> BoxFuture<'_, Result<Vec<Item>>> {
+        Box::pin(async move {
+            let stdout = self
+                .cli
+                .run_ok(&["item", "list", "--format", "json"], LIST)
+                .await?;
+            parse_list(&stdout)
+        })
+    }
+
+    fn protected_ids(&self) -> Result<HashSet<String>> {
+        Ok(HashSet::new())
+    }
+
+    fn details<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Details>> {
+        Box::pin(async move {
+            let (vault, item) = split_id(id)?;
+            let stdout = self
+                .cli
+                .run_ok(
+                    &["item", "get", item, "--vault", vault, "--format", "json"],
+                    QUICK,
+                )
+                .await?;
+            parse_details(&stdout)
+        })
+    }
+
+    fn reveal<'a>(
+        &'a self,
+        id: &'a str,
+        target: &'a Target,
+    ) -> BoxFuture<'a, Result<Zeroizing<String>>> {
+        Box::pin(async move {
+            let (vault, item) = split_id(id)?;
+            let stdout = match target {
+                Target::Totp => {
+                    self.cli
+                        .run_ok(&["item", "get", item, "--vault", vault, "--otp"], QUICK)
+                        .await?
+                }
+                Target::Password | Target::Username => {
+                    let reference = secret_reference(vault, item, target);
+                    self.cli
+                        .run_ok(&["read", "--no-newline", &reference], QUICK)
+                        .await?
+                }
+            };
+            let value = Zeroizing::new(String::from_utf8_lossy(&stdout).trim().to_string());
+            if value.is_empty() {
+                Err(Error::new(format!(
+                    "the item has no {}",
+                    target_label(target)
+                )))
+            } else {
+                Ok(value)
+            }
+        })
+    }
+
+    fn unlock(&self) -> BoxFuture<'_, Result<()>> {
+        Box::pin(async move { self.cli.run_ok(&["signin"], UNLOCK).await.map(drop) })
+    }
+
+    fn lock(&self) -> BoxFuture<'_, Result<()>> {
+        Box::pin(async move { self.cli.run_ok(&["signout"], QUICK).await.map(drop) })
+    }
+
+    fn sync(&self) -> BoxFuture<'_, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn item_url<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<String>> {
+        Box::pin(async move {
+            let (vault, item) = split_id(id)?;
+            let stdout = self
+                .cli
+                .run_ok(&["whoami", "--format", "json"], QUICK)
+                .await?;
+            let account: Account = serde_json::from_slice(&stdout)
+                .map_err(|e| Error::new(format!("reading op whoami: {e}")))?;
+            Ok(item_link(&account, vault, item))
+        })
+    }
+
+    fn icon_service(&self) -> BoxFuture<'_, Result<String>> {
+        Box::pin(async { Ok(ICONS.into()) })
+    }
+}
+
+fn lock_state(success: bool, stderr: &str) -> LockState {
+    if success {
+        LockState::Unlocked
+    } else if stderr.contains("connecting to desktop app") || stderr.contains("cannot connect") {
+        LockState::Stopped
+    } else {
+        LockState::Locked
+    }
+}
+
+fn split_id(id: &str) -> Result<(&str, &str)> {
+    let valid = |part: &str| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric());
+    match id.split_once('/') {
+        Some((vault, item)) if valid(vault) && valid(item) => Ok((vault, item)),
+        _ => Err(Error::new(format!("not a 1Password item id: {id}"))),
+    }
+}
+
+fn secret_reference(vault: &str, item: &str, target: &Target) -> String {
+    format!("op://{vault}/{item}/{}", target_label(target))
+}
+
+fn target_label(target: &Target) -> &'static str {
+    match target {
+        Target::Password => "password",
+        Target::Username => "username",
+        Target::Totp => "one-time code",
+    }
+}
+
+#[derive(Deserialize)]
+struct ListEntry {
+    id: String,
+    title: Option<String>,
+    vault: Vault,
+    category: Option<String>,
+    additional_information: Option<String>,
+    #[serde(default)]
+    urls: Vec<Url>,
+}
+
+#[derive(Deserialize)]
+struct Vault {
+    id: String,
+    name: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Url {
+    href: String,
+    #[serde(default)]
+    primary: bool,
+}
+
+fn parse_list(bytes: &[u8]) -> Result<Vec<Item>> {
+    let entries: Vec<ListEntry> = serde_json::from_slice(bytes)
+        .map_err(|e| Error::new(format!("reading op item list: {e}")))?;
+    Ok(entries
+        .into_iter()
+        .map(|e| {
+            let kind = kind(e.category.as_deref().unwrap_or_default());
+            let mut urls = e.urls;
+            urls.sort_by_key(|u| !u.primary);
+            Item {
+                id: format!("{}/{}", e.vault.id, e.id),
+                name: e
+                    .title
+                    .filter(|t| !t.is_empty())
+                    .unwrap_or_else(|| "(no name)".into()),
+                user: e
+                    .additional_information
+                    .filter(|u| !u.is_empty() && e.category.as_deref() == Some("LOGIN")),
+                folder: e.vault.name.filter(|n| !n.is_empty()),
+                kind,
+                uris: urls.into_iter().map(|u| u.href).collect(),
+            }
+        })
+        .collect())
+}
+
+fn kind(category: &str) -> Kind {
+    match category {
+        "LOGIN" | "PASSWORD" => Kind::Login,
+        "SECURE_NOTE" => Kind::Note,
+        "CREDIT_CARD" => Kind::Card,
+        "IDENTITY" => Kind::Identity,
+        "SSH_KEY" => Kind::SshKey,
+        _ => Kind::Other,
+    }
+}
+
+#[derive(Deserialize)]
+struct FullItem {
+    #[serde(default)]
+    fields: Vec<Field>,
+}
+
+#[derive(Deserialize)]
+struct Field {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+}
+
+fn parse_details(bytes: &[u8]) -> Result<Details> {
+    let item: FullItem = serde_json::from_slice(bytes)
+        .map_err(|e| Error::new(format!("reading op item get: {e}")))?;
+    Ok(Details {
+        has_totp: item.fields.iter().any(|f| f.kind.as_deref() == Some("OTP")),
+    })
+}
+
+#[derive(Deserialize)]
+struct Account {
+    url: String,
+    account_uuid: String,
+}
+
+fn item_link(account: &Account, vault: &str, item: &str) -> String {
+    let host = account
+        .url
+        .trim_start_matches("https://")
+        .trim_start_matches("http://")
+        .trim_end_matches('/');
+    format!(
+        "https://start.1password.com/open/i?a={}&v={vault}&i={item}&h={host}",
+        account.account_uuid
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn signed_out_is_locked_and_a_missing_app_is_stopped() {
+        assert_eq!(lock_state(true, ""), LockState::Unlocked);
+        assert_eq!(
+            lock_state(false, "[ERROR] account is not signed in"),
+            LockState::Locked
+        );
+        assert_eq!(
+            lock_state(
+                false,
+                "[ERROR] connecting to desktop app: cannot connect to 1Password app, make sure it is running"
+            ),
+            LockState::Stopped
+        );
+    }
+
+    #[test]
+    fn parses_op_item_list() {
+        let json = br#"[
+            {"id":"item1","title":"GitHub","version":3,"vault":{"id":"vault1","name":"Personal"},
+             "category":"LOGIN","additional_information":"alex@example.com",
+             "urls":[{"label":"","href":"https://gist.github.com"},{"label":"website","primary":true,"href":"https://github.com"}]},
+            {"id":"item2","title":"Visa","vault":{"id":"vault1","name":"Personal"},
+             "category":"CREDIT_CARD","additional_information":"**** 4242"},
+            {"id":"item3","title":"","vault":{"id":"vault2","name":""},"category":"PASSWORD"}
+        ]"#;
+        let items = parse_list(json).unwrap();
+        assert_eq!(items[0].id, "vault1/item1");
+        assert_eq!(items[0].kind, Kind::Login);
+        assert_eq!(items[0].user.as_deref(), Some("alex@example.com"));
+        assert_eq!(items[0].folder.as_deref(), Some("Personal"));
+        assert_eq!(
+            items[0].uris,
+            vec!["https://github.com", "https://gist.github.com"]
+        );
+        assert_eq!(items[1].kind, Kind::Card);
+        assert_eq!(items[1].user, None);
+        assert_eq!(items[2].name, "(no name)");
+        assert_eq!(items[2].kind, Kind::Login);
+        assert_eq!(items[2].folder, None);
+    }
+
+    #[test]
+    fn details_report_whether_an_otp_field_exists() {
+        let with = br#"{"id":"i","fields":[
+            {"id":"username","type":"STRING","purpose":"USERNAME","label":"username","value":"alex"},
+            {"id":"password","type":"CONCEALED","purpose":"PASSWORD","label":"password"},
+            {"id":"x","type":"OTP","label":"one-time password","totp":"123456"}]}"#;
+        assert!(parse_details(with).unwrap().has_totp);
+        let without =
+            br#"{"id":"i","fields":[{"id":"notesPlain","type":"STRING","purpose":"NOTES"}]}"#;
+        assert!(!parse_details(without).unwrap().has_totp);
+        assert!(!parse_details(br#"{"id":"i"}"#).unwrap().has_totp);
+    }
+
+    #[test]
+    fn item_ids_must_be_a_vault_and_an_item() {
+        assert_eq!(split_id("vault1/item1").unwrap(), ("vault1", "item1"));
+        assert!(split_id("item1").is_err());
+        assert!(split_id("vault1/item1/password").is_err());
+        assert!(split_id("vault 1/item1").is_err());
+        assert!(split_id("/item1").is_err());
+    }
+
+    #[test]
+    fn secret_references_name_the_vault_item_and_field() {
+        assert_eq!(
+            secret_reference("v", "i", &Target::Password),
+            "op://v/i/password"
+        );
+        assert_eq!(
+            secret_reference("v", "i", &Target::Username),
+            "op://v/i/username"
+        );
+    }
+
+    #[test]
+    fn item_links_open_the_item_in_the_1password_app() {
+        let account = |url: &str| Account {
+            url: url.into(),
+            account_uuid: "ACC".into(),
+        };
+        let expected = "https://start.1password.com/open/i?a=ACC&v=v&i=i&h=my.1password.com";
+        assert_eq!(
+            item_link(&account("https://my.1password.com"), "v", "i"),
+            expected
+        );
+        assert_eq!(item_link(&account("my.1password.com/"), "v", "i"), expected);
+    }
+}

@@ -173,6 +173,7 @@ struct SourceState {
     listed_at: Option<Instant>,
     totp: HashMap<String, bool>,
     scanning: bool,
+    icon_service: Option<String>,
 }
 
 pub struct Source {
@@ -190,7 +191,10 @@ impl Source {
             trigger: config.trigger.clone(),
             icon: config.icon.clone(),
             backend,
-            state: Mutex::new(SourceState::default()),
+            state: Mutex::new(SourceState {
+                icon_service: config.icon_service.clone(),
+                ..SourceState::default()
+            }),
         }
     }
 
@@ -244,6 +248,11 @@ impl Source {
                 let mut state = self.state();
                 state.entries = Arc::new(items.into_iter().map(Entry::new).collect());
                 state.listed_at = Some(Instant::now());
+            }
+            if self.state().icon_service.is_none()
+                && let Ok(service) = self.backend.icon_service().await
+            {
+                self.state().icon_service = Some(service);
             }
             self.start_scan();
         }
@@ -566,10 +575,12 @@ fn item_match(
             actions.push(ACTION_TOTP.to_string());
         }
     }
+    let icon_service = source.state().icon_service.clone();
     let icon = entry
         .website()
         .and_then(|url| index::host(&url))
-        .and_then(|host| icons.lookup(&host))
+        .zip(icon_service)
+        .and_then(|(host, service)| icons.lookup(&service, &host))
         .unwrap_or_else(|| source.icon.clone());
     Match {
         id: encode(&MatchId::Item {

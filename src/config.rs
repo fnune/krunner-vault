@@ -23,7 +23,6 @@ pub struct ClipboardConfig {
 #[derive(Debug, Clone, PartialEq)]
 pub struct IconsConfig {
     pub websites: bool,
-    pub service: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -31,18 +30,26 @@ pub struct SourceConfig {
     pub name: String,
     pub trigger: Option<String>,
     pub icon: String,
+    pub icon_service: Option<String>,
     pub backend: BackendConfig,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum BackendConfig {
     Rbw(RbwConfig),
+    OnePassword(OnePasswordConfig),
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct RbwConfig {
     pub command: PathBuf,
     pub profile: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct OnePasswordConfig {
+    pub command: PathBuf,
+    pub account: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -61,14 +68,12 @@ impl Default for Config {
                 clear_after: Some(DEFAULT_CLEAR_AFTER),
                 clear_on_paste: true,
             },
-            icons: IconsConfig {
-                websites: true,
-                service: DEFAULT_ICON_SERVICE.into(),
-            },
+            icons: IconsConfig { websites: true },
             sources: vec![SourceConfig {
                 name: "Bitwarden".into(),
                 trigger: Some("bw".into()),
                 icon: DEFAULT_ICON.into(),
+                icon_service: None,
                 backend: BackendConfig::Rbw(RbwConfig {
                     command: PathBuf::from("rbw"),
                     profile: None,
@@ -79,7 +84,6 @@ impl Default for Config {
 }
 
 const DEFAULT_ICON: &str = "dialog-password";
-const DEFAULT_ICON_SERVICE: &str = "https://icons.bitwarden.net";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -115,27 +119,20 @@ impl Default for RawClipboard {
 struct RawIcons {
     #[serde(default = "yes")]
     websites: bool,
-    #[serde(default = "default_icon_service")]
-    service: String,
 }
 
 impl Default for RawIcons {
     fn default() -> Self {
-        RawIcons {
-            websites: true,
-            service: default_icon_service(),
-        }
+        RawIcons { websites: true }
     }
-}
-
-fn default_icon_service() -> String {
-    DEFAULT_ICON_SERVICE.into()
 }
 
 #[derive(Deserialize)]
 #[serde(tag = "backend", rename_all = "lowercase")]
 enum RawSource {
     Rbw(RawRbwSource),
+    #[serde(rename = "1password")]
+    OnePassword(RawOnePasswordSource),
 }
 
 #[derive(Deserialize)]
@@ -144,8 +141,20 @@ struct RawRbwSource {
     name: String,
     trigger: Option<String>,
     icon: Option<String>,
+    icon_service: Option<String>,
     command: Option<PathBuf>,
     profile: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawOnePasswordSource {
+    name: String,
+    trigger: Option<String>,
+    icon: Option<String>,
+    icon_service: Option<String>,
+    command: Option<PathBuf>,
+    account: Option<String>,
 }
 
 fn default_clear_after_seconds() -> u64 {
@@ -192,7 +201,6 @@ pub fn parse(text: &str) -> Result<Config, ConfigError> {
         },
         icons: IconsConfig {
             websites: raw.icons.websites,
-            service: raw.icons.service,
         },
         sources,
     })
@@ -203,12 +211,36 @@ fn source_from_raw(raw: RawSource) -> Result<SourceConfig, ConfigError> {
         RawSource::Rbw(s) => Ok(SourceConfig {
             trigger: normalize_trigger(&s.name, s.trigger)?,
             icon: s.icon.unwrap_or_else(|| DEFAULT_ICON.into()),
+            icon_service: icon_service(&s.name, s.icon_service)?,
             backend: BackendConfig::Rbw(RbwConfig {
                 command: s.command.unwrap_or_else(|| PathBuf::from("rbw")),
                 profile: s.profile.filter(|p| !p.is_empty()),
             }),
             name: s.name,
         }),
+        RawSource::OnePassword(s) => Ok(SourceConfig {
+            trigger: normalize_trigger(&s.name, s.trigger)?,
+            icon: s.icon.unwrap_or_else(|| DEFAULT_ICON.into()),
+            icon_service: icon_service(&s.name, s.icon_service)?,
+            backend: BackendConfig::OnePassword(OnePasswordConfig {
+                command: s.command.unwrap_or_else(|| PathBuf::from("op")),
+                account: s.account.filter(|a| !a.is_empty()),
+            }),
+            name: s.name,
+        }),
+    }
+}
+
+fn icon_service(name: &str, service: Option<String>) -> Result<Option<String>, ConfigError> {
+    let Some(service) = service.filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    if service.starts_with("https://") && service.contains("{host}") {
+        Ok(Some(service))
+    } else {
+        Err(ConfigError(format!(
+            "source \"{name}\": icon_service \"{service}\" must be an https URL containing {{host}}"
+        )))
     }
 }
 
@@ -288,8 +320,55 @@ mod tests {
         assert_eq!(config.sources.len(), 2);
         assert_eq!(config.sources[0].trigger.as_deref(), Some("bw"));
         assert_eq!(config.sources[1].trigger, None);
-        let BackendConfig::Rbw(work) = &config.sources[1].backend;
+        let BackendConfig::Rbw(work) = &config.sources[1].backend else {
+            panic!("expected an rbw source");
+        };
         assert_eq!(work.profile.as_deref(), Some("work"));
+    }
+
+    #[test]
+    fn parses_a_1password_source_next_to_rbw() {
+        let config = parse(
+            r#"
+            [[source]]
+            name = "Bitwarden"
+            backend = "rbw"
+            trigger = "bw"
+
+            [[source]]
+            name = "1Password"
+            backend = "1password"
+            trigger = "1p"
+            account = "my.1password.com"
+            "#,
+        )
+        .unwrap();
+        let BackendConfig::OnePassword(op) = &config.sources[1].backend else {
+            panic!("expected a 1Password source");
+        };
+        assert_eq!(op.command, PathBuf::from("op"));
+        assert_eq!(op.account.as_deref(), Some("my.1password.com"));
+        assert_eq!(config.sources[1].trigger.as_deref(), Some("1p"));
+    }
+
+    #[test]
+    fn icon_service_must_be_https_with_a_host_placeholder() {
+        let with = |service: &str| {
+            parse(&format!(
+                "[[source]]\nname = \"A\"\nbackend = \"rbw\"\nicon_service = \"{service}\"\n"
+            ))
+        };
+        assert_eq!(
+            with("https://vw.example/icons/{host}/icon.png")
+                .unwrap()
+                .sources[0]
+                .icon_service
+                .as_deref(),
+            Some("https://vw.example/icons/{host}/icon.png")
+        );
+        assert_eq!(with("").unwrap().sources[0].icon_service, None);
+        assert!(with("http://vw.example/{host}.png").is_err());
+        assert!(with("https://vw.example/icon.png").is_err());
     }
 
     #[test]

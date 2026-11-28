@@ -1,14 +1,13 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::process::Stdio;
 use std::time::Duration;
 
 use serde::Deserialize;
 use serde::de::IgnoredAny;
-use tokio::process::Command;
 use zeroize::Zeroizing;
 
 use crate::backend::{Backend, BoxFuture, Details, Error, Item, Kind, LockState, Result, Target};
+use crate::cli::Cli;
 use crate::config::RbwConfig;
 
 const QUICK: Duration = Duration::from_secs(10);
@@ -17,63 +16,19 @@ const UNLOCK: Duration = Duration::from_secs(300);
 const DEFAULT_VAULT: &str = "https://vault.bitwarden.com";
 
 pub struct Rbw {
-    command: PathBuf,
+    cli: Cli,
     profile: Option<String>,
-}
-
-struct Output {
-    success: bool,
-    stdout: Zeroizing<Vec<u8>>,
-    stderr: String,
 }
 
 impl Rbw {
     pub fn new(config: &RbwConfig) -> Self {
+        let mut cli = Cli::new("rbw", config.command.clone());
+        if let Some(profile) = &config.profile {
+            cli = cli.env("RBW_PROFILE", profile.clone());
+        }
         Rbw {
-            command: config.command.clone(),
+            cli,
             profile: config.profile.clone(),
-        }
-    }
-
-    async fn run(&self, args: &[&str], timeout: Duration) -> Result<Output> {
-        let mut command = Command::new(&self.command);
-        command
-            .args(args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
-        if let Some(profile) = &self.profile {
-            command.env("RBW_PROFILE", profile);
-        }
-        let child = command
-            .spawn()
-            .map_err(|e| Error::new(format!("starting {}: {e}", self.command.display())))?;
-        let output = tokio::time::timeout(timeout, child.wait_with_output())
-            .await
-            .map_err(|_| {
-                Error::new(format!(
-                    "rbw {} did not finish within {}s",
-                    args[0],
-                    timeout.as_secs()
-                ))
-            })?
-            .map_err(|e| Error::new(format!("running rbw {}: {e}", args[0])))?;
-        Ok(Output {
-            success: output.status.success(),
-            stdout: Zeroizing::new(output.stdout),
-            stderr: String::from_utf8_lossy(&output.stderr).trim().to_string(),
-        })
-    }
-
-    async fn run_ok(&self, args: &[&str], timeout: Duration) -> Result<Zeroizing<Vec<u8>>> {
-        let output = self.run(args, timeout).await?;
-        if output.success {
-            Ok(output.stdout)
-        } else if output.stderr.is_empty() {
-            Err(Error::new(format!("rbw {} failed", args[0])))
-        } else {
-            Err(Error::new(format!("rbw {}: {}", args[0], output.stderr)))
         }
     }
 
@@ -92,14 +47,14 @@ impl Rbw {
 impl Backend for Rbw {
     fn state(&self) -> BoxFuture<'_, Result<LockState>> {
         Box::pin(async move {
-            let output = self.run(&["unlocked"], QUICK).await?;
+            let output = self.cli.run(&["unlocked"], QUICK).await?;
             Ok(lock_state(output.success, &output.stderr))
         })
     }
 
     fn list(&self) -> BoxFuture<'_, Result<Vec<Item>>> {
         Box::pin(async move {
-            let stdout = self.run_ok(&["list", "--raw"], QUICK).await?;
+            let stdout = self.cli.run_ok(&["list", "--raw"], QUICK).await?;
             parse_list(&stdout)
         })
     }
@@ -137,7 +92,7 @@ impl Backend for Rbw {
 
     fn details<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Details>> {
         Box::pin(async move {
-            let stdout = self.run_ok(&["get", "--raw", id], QUICK).await?;
+            let stdout = self.cli.run_ok(&["get", "--raw", id], QUICK).await?;
             parse_details(&stdout)
         })
     }
@@ -149,34 +104,40 @@ impl Backend for Rbw {
     ) -> BoxFuture<'a, Result<Zeroizing<String>>> {
         Box::pin(async move {
             if *target == Target::Totp {
-                let stdout = self.run_ok(&["code", id], QUICK).await?;
+                let stdout = self.cli.run_ok(&["code", id], QUICK).await?;
                 let code = String::from_utf8_lossy(&stdout).trim().to_string();
                 return Ok(Zeroizing::new(code));
             }
-            let stdout = self.run_ok(&["get", "--raw", id], QUICK).await?;
+            let stdout = self.cli.run_ok(&["get", "--raw", id], QUICK).await?;
             parse_reveal(&stdout, target)
         })
     }
 
     fn unlock(&self) -> BoxFuture<'_, Result<()>> {
-        Box::pin(async move { self.run_ok(&["unlock"], UNLOCK).await.map(drop) })
+        Box::pin(async move { self.cli.run_ok(&["unlock"], UNLOCK).await.map(drop) })
     }
 
     fn lock(&self) -> BoxFuture<'_, Result<()>> {
-        Box::pin(async move { self.run_ok(&["lock"], QUICK).await.map(drop) })
+        Box::pin(async move { self.cli.run_ok(&["lock"], QUICK).await.map(drop) })
     }
 
     fn sync(&self) -> BoxFuture<'_, Result<()>> {
-        Box::pin(async move { self.run_ok(&["sync"], SYNC).await.map(drop) })
+        Box::pin(async move { self.cli.run_ok(&["sync"], SYNC).await.map(drop) })
     }
 
     fn item_url<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<String>> {
-        Box::pin(async move {
-            let stdout = self.run_ok(&["config", "show"], QUICK).await?;
-            let config: RbwSettings = serde_json::from_slice(&stdout)
-                .map_err(|e| Error::new(format!("reading rbw config: {e}")))?;
-            Ok(vault_item_url(&config, id))
-        })
+        Box::pin(async move { Ok(vault_item_url(&self.settings().await?, id)) })
+    }
+
+    fn icon_service(&self) -> BoxFuture<'_, Result<String>> {
+        Box::pin(async move { Ok(icon_service(&self.settings().await?)) })
+    }
+}
+
+impl Rbw {
+    async fn settings(&self) -> Result<RbwSettings> {
+        let stdout = self.cli.run_ok(&["config", "show"], QUICK).await?;
+        serde_json::from_slice(&stdout).map_err(|e| Error::new(format!("reading rbw config: {e}")))
     }
 }
 
@@ -341,6 +302,28 @@ fn vault_item_url(settings: &RbwSettings, id: &str) -> String {
     format!("{base}/#/vault?itemId={id}")
 }
 
+fn icon_service(settings: &RbwSettings) -> String {
+    let base = settings
+        .base_url
+        .as_deref()
+        .map(|u| u.trim_end_matches('/'))
+        .filter(|u| !u.is_empty());
+    let host = base
+        .and_then(|u| u.split_once("://"))
+        .map(|(_, rest)| rest.split('/').next().unwrap_or_default());
+    match (base, host) {
+        (Some(_), Some(host)) if host == "bitwarden.eu" || host.ends_with(".bitwarden.eu") => {
+            "https://icons.bitwarden.eu/{host}/icon.png".into()
+        }
+        (Some(base), Some(host))
+            if host != "bitwarden.com" && !host.ends_with(".bitwarden.com") =>
+        {
+            format!("{base}/icons/{{host}}/icon.png")
+        }
+        _ => "https://icons.bitwarden.net/{host}/icon.png".into(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -409,6 +392,33 @@ mod tests {
         assert_eq!(*parse_reveal(json, &Target::Username).unwrap(), "me");
         let no_password = br#"{"data":{"username":"me","password":null,"totp":null,"uris":null}}"#;
         assert!(parse_reveal(no_password, &Target::Password).is_err());
+    }
+
+    #[test]
+    fn icons_come_from_the_server_rbw_talks_to() {
+        let service = |base: Option<&str>| {
+            icon_service(&RbwSettings {
+                base_url: base.map(Into::into),
+                ui_url: None,
+            })
+        };
+        assert_eq!(service(None), "https://icons.bitwarden.net/{host}/icon.png");
+        assert_eq!(
+            service(Some("https://api.bitwarden.com")),
+            "https://icons.bitwarden.net/{host}/icon.png"
+        );
+        assert_eq!(
+            service(Some("https://vault.bitwarden.eu/")),
+            "https://icons.bitwarden.eu/{host}/icon.png"
+        );
+        assert_eq!(
+            service(Some("https://vw.example.org/")),
+            "https://vw.example.org/icons/{host}/icon.png"
+        );
+        assert_eq!(
+            service(Some("https://example.org/vaultwarden")),
+            "https://example.org/vaultwarden/icons/{host}/icon.png"
+        );
     }
 
     #[test]

@@ -1,10 +1,12 @@
 mod backend;
+mod cli;
 mod clipboard;
 mod config;
 mod dbus;
 mod desktop;
 mod icons;
 mod index;
+mod onepassword;
 mod rbw;
 mod runner;
 
@@ -80,11 +82,7 @@ async fn serve() -> Result<(), String> {
         clipboard::Wayland::start(config.clipboard)
             .map_err(|e| format!("starting the clipboard thread: {e}"))?,
     );
-    let icons: Arc<dyn Icons> = match config
-        .icons
-        .websites
-        .then(|| Websites::new(&config.icons.service))
-    {
+    let icons: Arc<dyn Icons> = match config.icons.websites.then(Websites::new) {
         Some(Some(websites)) => Arc::new(websites),
         _ => Arc::new(NoIcons),
     };
@@ -97,6 +95,7 @@ async fn serve() -> Result<(), String> {
             .map(|source| {
                 let backend: Arc<dyn Backend> = match &source.backend {
                     BackendConfig::Rbw(rbw) => Arc::new(rbw::Rbw::new(rbw)),
+                    BackendConfig::OnePassword(op) => Arc::new(onepassword::OnePassword::new(op)),
                 };
                 Source::new(source, backend)
             })

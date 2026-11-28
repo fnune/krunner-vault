@@ -1,26 +1,31 @@
 # krunner-vault
 
-A KRunner plugin that searches your password managers and copies a secret to the clipboard. It runs as a D-Bus runner on KDE Plasma 6 under Wayland. The first supported password manager is [rbw](https://github.com/doy/rbw), an unofficial Bitwarden client.
+A KRunner plugin that searches your password managers and copies a secret to the clipboard. It runs as a D-Bus runner on KDE Plasma 6 under Wayland. Supported backends:
+
+- `rbw`: Bitwarden and Vaultwarden through [rbw](https://github.com/doy/rbw), an unofficial Bitwarden client.
+- `1password`: 1Password through its CLI, [`op`](https://developer.1password.com/docs/cli/).
 
 ![Searching for "git" shows GitHub, GitLab and a self-hosted Git server, and buttons to open the item, copy the username, copy the password and copy the one-time code](docs/screenshots/search.png)
 
 ## Usage
 
-- `bw <query>` in KRunner searches the vault. `krunner-vault show` opens KRunner with only this plugin, where the query needs no trigger.
-- `bw` alone lists "Unlock", "Lock" and "Sync" for the vault.
+- `<trigger> <query>` in KRunner searches one source, such as `bw github` or `1p github`. `krunner-vault show` opens KRunner with only this plugin, where a query without a trigger searches every source.
+- A trigger alone lists "Unlock", "Lock" and "Sync" for its source. For 1Password, "Sync" reloads the item list.
 - A query matches item names, usernames, website hosts and folders. Every word must match.
 
 ## Actions
 
 | Input                        | Login                                        | Secure note, card, identity |
 | ---------------------------- | -------------------------------------------- | --------------------------- |
-| Enter                        | Copy password                                | Open in web vault           |
-| Shift+Enter, "Open in vault" | Open in web vault                            |                             |
+| Enter                        | Copy password                                | Open in vault               |
+| Shift+Enter, "Open in vault" | Open in vault                                |                             |
 | "Copy username"              | Copy username, when the item has one         |                             |
 | "Copy password"              | Copy password                                |                             |
 | "Copy one-time code"         | Copy the current code, when the item has one |                             |
 
 KRunner shows the buttons on the selected result. Tab moves through them and Enter runs the highlighted one.
+
+"Open in vault" opens the Bitwarden web vault at rbw's `ui_url` or `base_url`, or a `start.1password.com` link that opens the item in the 1Password app.
 
 ![Searching for "mail" shows Proton Mail with a button for its one-time code, and Fastmail](docs/screenshots/one-time-code.png)
 
@@ -33,20 +38,30 @@ KRunner shows the buttons on the selected result. Tab moves through them and Ent
 
 ## Locked vault
 
-- After the first unlock of the rbw agent, the item index stays in memory when the vault locks. Results are marked "locked".
-- An action on a locked result runs `rbw unlock` first, which asks for the master password through rbw's pinentry.
-- The index is dropped when the rbw agent stops.
+- After the first unlock, the item index stays in memory when the vault locks. Results are marked "locked".
+- An action on a locked result unlocks first: `rbw unlock` asks through rbw's pinentry, and `op signin` through the 1Password app.
+- The index is dropped when the rbw agent stops or the 1Password app quits.
 
 ![A search while the vault is locked still shows GitHub, marked "locked"](docs/screenshots/locked.png)
 
 ## Website icons
 
-Fetched from `icons.service` (default `https://icons.bitwarden.net`) and stored in `$XDG_RUNTIME_DIR/krunner-vault/icons`, which is cleared at logout. A result without one shows the source's `icon`.
+Fetched from the source's icon service and stored in `$XDG_RUNTIME_DIR/krunner-vault/icons`, which is cleared at logout. A result without one shows the source's `icon`.
+
+| Source                                           | Icon service                                                    |
+| ------------------------------------------------ | --------------------------------------------------------------- |
+| `rbw`, Bitwarden cloud                           | `https://icons.bitwarden.net/{host}/icon.png`                   |
+| `rbw`, Bitwarden EU cloud                        | `https://icons.bitwarden.eu/{host}/icon.png`                    |
+| `rbw`, any other `base_url`, such as Vaultwarden | `<base_url>/icons/{host}/icon.png`                              |
+| `1password`                                      | `https://c.1password.com/richicons/images/login/120/{host}.png` |
+
+A source's `icon_service` overrides the default.
 
 ## Requirements
 
 - KDE Plasma 6 on Wayland. Tested on Plasma 6.8. The clipboard uses `ext-data-control-v1` (KWin from Plasma 6.4) or `wlr-data-control-unstable-v1` (KWin from Plasma 5.25).
-- rbw, tested with 1.15, logged in and with a graphical pinentry such as `pinentry-qt`.
+- For `rbw`: rbw, tested with 1.15, logged in and with a graphical pinentry such as `pinentry-qt`.
+- For `1password`: `op` 2, signed in to the account once, with "Integrate with 1Password CLI" turned on in the 1Password app's developer settings. Written against `op` 2.32 and tested with a fake `op`.
 - `curl` for website icons, which the Nix package provides.
 
 ## Installation
@@ -83,26 +98,38 @@ clear_after_seconds = 30   # 0 keeps secrets until something else is copied
 clear_on_paste = true
 
 [icons]
-websites = true
-service = "https://icons.bitwarden.net"
+websites = true            # false turns website icons off for every source
 
 [[source]]
 name = "Bitwarden"         # shown as the result category
 backend = "rbw"
 trigger = "bw"             # "" mixes this source into every KRunner search
 icon = "dialog-password"   # shown when a result has no website icon
+icon_service = ""          # https URL with {host}; "" uses the default for the server
 command = "rbw"            # path to rbw
 profile = ""               # RBW_PROFILE, for a second rbw account
+
+[[source]]
+name = "1Password"
+backend = "1password"
+trigger = "1p"
+icon = "dialog-password"
+icon_service = ""
+command = "op"             # path to op
+account = ""               # op's --account, when op knows several accounts
 ```
+
+In 1Password, a result's folder is its vault.
 
 Each `[[source]]` is searched separately, and several can be configured at once. A query that starts with a source's trigger searches only that source. When every source has a trigger, KRunner only asks the plugin about queries that start with one, and `krunner-vault show` searches all sources without one.
 
 ## Privacy
 
-- The plugin never handles the master password: rbw's pinentry asks for it. Secrets are held only in memory, and zeroed when dropped.
-- Item names, usernames, URLs and folders stay in memory while the rbw agent runs, including while the vault is locked.
-- To know which items have a one-time code, the plugin reads each login once with `rbw get` while the vault is unlocked, and keeps only whether a code exists. It skips items that ask for the master password again.
-- Website icons tell the icon service which websites are in the vault, as the official Bitwarden apps do. `icons.websites = false` turns them off.
+- The plugin never handles the master password: rbw's pinentry or the 1Password app asks for it. Secrets are held only in memory, and zeroed when dropped.
+- Item names, usernames, URLs and folders stay in memory while the rbw agent or the 1Password app runs, including while the vault is locked.
+- To know which items have a one-time code, the plugin reads each login once while the vault is unlocked (`rbw get`, `op item get`), and keeps only whether a code exists. With rbw it skips items that ask for the master password again.
+- Passwords and usernames from 1Password are read one field at a time with `op read`.
+- Website icons tell the icon service which websites are in the vault, as the password managers' own apps do. Each source uses its own manager's service. `icons.websites = false` turns them off.
 
 ## Development
 

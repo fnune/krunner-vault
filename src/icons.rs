@@ -15,13 +15,13 @@ const FETCH_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_BYTES: usize = 256 * 1024;
 
 pub trait Icons: Send + Sync {
-    fn lookup(&self, host: &str) -> Option<String>;
+    fn lookup(&self, service: &str, host: &str) -> Option<String>;
 }
 
 pub struct NoIcons;
 
 impl Icons for NoIcons {
-    fn lookup(&self, _: &str) -> Option<String> {
+    fn lookup(&self, _: &str, _: &str) -> Option<String> {
         None
     }
 }
@@ -34,13 +34,12 @@ enum Slot {
 }
 
 pub struct Websites {
-    service: String,
     dir: PathBuf,
     slots: Arc<Mutex<HashMap<String, Slot>>>,
 }
 
 impl Websites {
-    pub fn new(service: &str) -> Option<Self> {
+    pub fn new() -> Option<Self> {
         let runtime = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty())?;
         let dir = PathBuf::from(runtime).join("krunner-vault").join("icons");
         std::fs::DirBuilder::new()
@@ -49,7 +48,6 @@ impl Websites {
             .create(&dir)
             .ok()?;
         Some(Websites {
-            service: service.trim_end_matches('/').to_string(),
             dir,
             slots: Arc::new(Mutex::new(HashMap::new())),
         })
@@ -57,17 +55,18 @@ impl Websites {
 }
 
 impl Icons for Websites {
-    fn lookup(&self, host: &str) -> Option<String> {
+    fn lookup(&self, service: &str, host: &str) -> Option<String> {
+        let key = format!("{service} {host}");
         let mut slots = self.slots.lock().expect("icon cache lock");
-        match slots.get(host) {
+        match slots.get(&key) {
             Some(Slot::Ready(path)) => return Some(path.to_string_lossy().into_owned()),
             Some(Slot::Pending | Slot::Missing) => return None,
             None => {}
         }
-        slots.insert(host.to_string(), Slot::Pending);
+        slots.insert(key.clone(), Slot::Pending);
         drop(slots);
-        let url = format!("{}/{host}/icon.png", self.service);
-        let dir = self.dir.clone();
+        let url = service.replace("{host}", host);
+        let dir = self.dir.join(service_dir(service));
         let host = host.to_string();
         let slots = self.slots.clone();
         tokio::spawn(async move {
@@ -78,7 +77,7 @@ impl Icons for Websites {
                 Some(path) => Slot::Ready(path),
                 None => Slot::Missing,
             };
-            slots.lock().expect("icon cache lock").insert(host, slot);
+            slots.lock().expect("icon cache lock").insert(key, slot);
         });
         None
     }
@@ -139,8 +138,23 @@ pub fn file_stem(host: &str) -> Option<String> {
     valid.then(|| host.to_string())
 }
 
+fn service_dir(service: &str) -> String {
+    service
+        .split_once("://")
+        .map_or(service, |(_, rest)| rest)
+        .split('/')
+        .next()
+        .and_then(file_stem)
+        .unwrap_or_else(|| "other".into())
+}
+
 fn store(dir: &std::path::Path, host: &str, bytes: &[u8]) -> Option<PathBuf> {
     let extension = image_extension(bytes)?;
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+        .ok()?;
     let path = dir.join(format!("{}.{extension}", file_stem(host)?));
     let mut file = std::fs::OpenOptions::new()
         .write(true)
@@ -163,6 +177,19 @@ mod tests {
         assert_eq!(image_extension(&[0, 0, 1, 0, 1]), Some("ico"));
         assert_eq!(image_extension(b"RIFF\0\0\0\0WEBPVP8 "), Some("webp"));
         assert_eq!(image_extension(b"<html>not an icon</html>"), None);
+    }
+
+    #[test]
+    fn icons_from_each_service_are_kept_apart() {
+        assert_eq!(
+            service_dir("https://icons.bitwarden.net/{host}/icon.png"),
+            "icons.bitwarden.net"
+        );
+        assert_eq!(
+            service_dir("https://c.1password.com/richicons/images/login/120/{host}.png"),
+            "c.1password.com"
+        );
+        assert_eq!(service_dir("https://user@x/{host}"), "other");
     }
 
     #[test]
