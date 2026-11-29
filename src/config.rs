@@ -109,35 +109,22 @@ struct RawExecutables {
 }
 
 #[derive(Deserialize)]
-#[serde(tag = "backend", rename_all = "lowercase")]
-enum RawSource {
-    Rbw(RawRbwSource),
-    #[serde(rename = "1password")]
-    OnePassword(RawOnePasswordSource),
-}
-
-#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct RawRbwSource {
-    #[serde(flatten)]
-    common: RawCommon,
-    profile: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RawOnePasswordSource {
-    #[serde(flatten)]
-    common: RawCommon,
+struct RawSource {
+    name: String,
+    backend: RawBackend,
+    trigger: Option<String>,
+    fallback_icon: Option<String>,
+    website_icons: Option<RawWebsiteIcons>,
     account: Option<String>,
 }
 
 #[derive(Deserialize)]
-struct RawCommon {
-    name: String,
-    trigger: Option<String>,
-    fallback_icon: Option<String>,
-    website_icons: Option<RawWebsiteIcons>,
+enum RawBackend {
+    #[serde(rename = "rbw")]
+    Rbw,
+    #[serde(rename = "1password")]
+    OnePassword,
 }
 
 #[derive(Deserialize)]
@@ -229,37 +216,25 @@ fn executable(key: &str, value: Option<String>) -> Result<PathBuf, ConfigError> 
 }
 
 fn source_from_raw(raw: RawSource, executables: &Executables) -> Result<SourceConfig, ConfigError> {
-    let (common, backend) = match raw {
-        RawSource::Rbw(s) => {
-            let profile = not_empty(&s.common.name, "profile", s.profile)?;
-            (
-                s.common,
-                BackendConfig::Rbw(RbwConfig {
-                    executable: executables.rbw.clone(),
-                    profile,
-                }),
-            )
-        }
-        RawSource::OnePassword(s) => {
-            let account = not_empty(&s.common.name, "account", s.account)?;
-            (
-                s.common,
-                BackendConfig::OnePassword(OnePasswordConfig {
-                    executable: executables.op.clone(),
-                    app_executable: executables.onepassword.clone(),
-                    account,
-                }),
-            )
-        }
+    let account = not_empty(&raw.name, "account", raw.account)?;
+    let backend = match raw.backend {
+        RawBackend::Rbw => BackendConfig::Rbw(RbwConfig {
+            executable: executables.rbw.clone(),
+            profile: account,
+        }),
+        RawBackend::OnePassword => BackendConfig::OnePassword(OnePasswordConfig {
+            executable: executables.op.clone(),
+            app_executable: executables.onepassword.clone(),
+            account,
+        }),
     };
-    let name = common.name;
     Ok(SourceConfig {
-        trigger: trigger(&name, common.trigger)?,
-        fallback_icon: not_empty(&name, "fallback_icon", common.fallback_icon)?
+        trigger: trigger(&raw.name, raw.trigger)?,
+        fallback_icon: not_empty(&raw.name, "fallback_icon", raw.fallback_icon)?
             .unwrap_or_else(|| DEFAULT_FALLBACK_ICON.into()),
-        website_icons: website_icons(&name, common.website_icons)?,
+        website_icons: website_icons(&raw.name, raw.website_icons)?,
         backend,
-        name,
+        name: raw.name,
     })
 }
 
@@ -364,7 +339,7 @@ mod tests {
             [[source]]
             name = "Work"
             backend = "rbw"
-            profile = "work"
+            account = "work"
 
             [[source]]
             name = "1Password"
@@ -394,7 +369,7 @@ mod tests {
         let config = parse(
             "[executables]\nrbw = \"/nix/bin/rbw\"\n1password = \"/opt/1Password/1password\"\n\
              [[source]]\nname = \"A\"\nbackend = \"rbw\"\ntrigger = \"a\"\n\
-             [[source]]\nname = \"B\"\nbackend = \"rbw\"\ntrigger = \"b\"\nprofile = \"b\"\n\
+             [[source]]\nname = \"B\"\nbackend = \"rbw\"\ntrigger = \"b\"\naccount = \"b\"\n\
              [[source]]\nname = \"C\"\nbackend = \"1password\"\n",
         )
         .unwrap();
@@ -444,7 +419,7 @@ mod tests {
     #[test]
     fn empty_values_are_rejected_in_favour_of_leaving_the_key_out() {
         assert!(source("trigger = \"\"").is_err());
-        assert!(source("profile = \"\"").is_err());
+        assert!(source("account = \"\"").is_err());
         assert!(source("fallback_icon = \"\"").is_err());
         assert_eq!(
             source("fallback_icon = \"lock\"").unwrap().sources[0].fallback_icon,
@@ -459,7 +434,7 @@ mod tests {
         assert!(parse("[executables]\nkeepassxc = \"x\"\n").is_err());
         assert!(source("colour = 1").is_err());
         assert!(source("command = \"rbw\"").is_err());
-        assert!(source("account = \"x\"").is_err());
+        assert!(source("profile = \"x\"").is_err());
     }
 
     #[test]

@@ -149,7 +149,7 @@ trigger = "bw"
 name = "Work"
 backend = "rbw"
 trigger = "work"
-profile = "work"
+account = "work"
 website_icons = false
 
 [[source]]
@@ -181,15 +181,14 @@ Before a program's first use, the plugin runs it with `--version` and refuses it
 
 One table per vault. Sources are searched separately, and several can be configured at once.
 
-| Key             | Backends    | Default             | Value                                                                                                                        |
-| --------------- | ----------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `name`          | all         | required            | The result category. Also names the source's saved list.                                                                     |
-| `backend`       | all         | required            | `"rbw"` or `"1password"`.                                                                                                    |
-| `trigger`       | all         | none                | One word. A query that starts with it searches only this source. Without one, the source is mixed into every KRunner search. |
-| `fallback_icon` | all         | `"dialog-password"` | KDE icon for results without a website icon.                                                                                 |
-| `website_icons` | all         | `true`              | `true` uses the backend's icon service, `false` turns icons off, and an `https` URL containing `{host}` uses that service.   |
-| `profile`       | `rbw`       | none                | Sets `RBW_PROFILE`, for a second rbw account.                                                                                |
-| `account`       | `1password` | none                | Passed as `op --account`, for when `op` knows several accounts.                                                              |
+| Key             | Default             | Value                                                                                                                                               |
+| --------------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`          | required            | The result category. Also names the source's saved list.                                                                                            |
+| `backend`       | required            | `"rbw"` or `"1password"`.                                                                                                                           |
+| `trigger`       | none                | One word. A query that starts with it searches only this source. Without one, the source is mixed into every KRunner search.                        |
+| `fallback_icon` | `"dialog-password"` | KDE icon for results without a website icon.                                                                                                        |
+| `website_icons` | `true`              | `true` uses the backend's icon service, `false` turns icons off, and an `https` URL containing `{host}` uses that service.                          |
+| `account`       | none                | Which of the backend's accounts this source searches: rbw's profile, set as `RBW_PROFILE`, or `op --account`. Leave it out for the default account. |
 
 When every source has a trigger, KRunner only asks the plugin about queries that start with one, and `krunner-vault show` searches all sources without one. In 1Password, a result's folder is its vault.
 
