@@ -50,6 +50,7 @@ pub struct RbwConfig {
 pub struct OnePasswordConfig {
     pub command: PathBuf,
     pub account: Option<String>,
+    pub app: PathBuf,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -155,6 +156,7 @@ struct RawOnePasswordSource {
     icon_service: Option<String>,
     command: Option<PathBuf>,
     account: Option<String>,
+    app: Option<PathBuf>,
 }
 
 fn default_clear_after_seconds() -> u64 {
@@ -225,6 +227,7 @@ fn source_from_raw(raw: RawSource) -> Result<SourceConfig, ConfigError> {
             backend: BackendConfig::OnePassword(OnePasswordConfig {
                 command: s.command.unwrap_or_else(|| PathBuf::from("op")),
                 account: s.account.filter(|a| !a.is_empty()),
+                app: s.app.unwrap_or_else(|| PathBuf::from("1password")),
             }),
             name: s.name,
         }),
@@ -348,6 +351,7 @@ mod tests {
         };
         assert_eq!(op.command, PathBuf::from("op"));
         assert_eq!(op.account.as_deref(), Some("my.1password.com"));
+        assert_eq!(op.app, PathBuf::from("1password"));
         assert_eq!(config.sources[1].trigger.as_deref(), Some("1p"));
     }
 

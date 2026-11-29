@@ -39,8 +39,8 @@ KRunner shows the buttons on the selected result. Tab moves through them and Ent
 ## Locked vault
 
 - After the first unlock, the item index stays in memory when the vault locks. Results are marked "locked".
-- An action on a locked result unlocks first: `rbw unlock` asks through rbw's pinentry, and `op signin` through the 1Password app.
-- The index is dropped when the rbw agent stops or the 1Password app quits.
+- An action on a locked result unlocks first: `rbw unlock` asks through rbw's pinentry, and `op signin` through the 1Password app. When the 1Password app is not running, unlocking starts it with `1password --silent` and waits up to 30 seconds for it.
+- The index is dropped when the rbw agent stops, and lives only in the plugin's memory: after a restart, nothing is searchable until the next unlock.
 
 ![A search while the vault is locked still shows GitHub, marked "locked"](docs/screenshots/locked.png)
 
@@ -153,6 +153,7 @@ icon = "dialog-password"
 icon_service = ""
 command = "op"             # program name or absolute path
 account = ""               # op's --account, when op knows several accounts
+app = "1password"          # started by unlocking when the 1Password app is not running
 ```
 
 `command` is a program name, looked up in the plugin's `PATH`, or an absolute path. D-Bus starts the plugin, so its `PATH` can differ from your shell's. It is run without a shell, so it takes no arguments or environment variables; `profile` and `account` cover those.

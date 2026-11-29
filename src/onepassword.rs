@@ -1,7 +1,10 @@
 use std::collections::HashSet;
+use std::path::PathBuf;
+use std::process::Stdio;
 use std::time::Duration;
 
 use serde::Deserialize;
+use tokio::process::Command;
 use zeroize::Zeroizing;
 
 use crate::backend::{Backend, BoxFuture, Details, Error, Item, Kind, LockState, Result, Target};
@@ -11,10 +14,13 @@ use crate::config::OnePasswordConfig;
 const QUICK: Duration = Duration::from_secs(15);
 const LIST: Duration = Duration::from_secs(60);
 const UNLOCK: Duration = Duration::from_secs(300);
+const APP_START: Duration = Duration::from_secs(30);
+const APP_POLL: Duration = Duration::from_secs(1);
 const ICONS: &str = "https://c.1password.com/richicons/images/login/120/{host}.png";
 
 pub struct OnePassword {
     cli: Cli,
+    app: PathBuf,
 }
 
 impl OnePassword {
@@ -23,15 +29,54 @@ impl OnePassword {
         if let Some(account) = &config.account {
             cli = cli.arg("--account").arg(account.clone());
         }
-        OnePassword { cli }
+        OnePassword {
+            cli,
+            app: config.app.clone(),
+        }
+    }
+
+    async fn whoami(&self) -> Result<LockState> {
+        let output = self.cli.run(&["whoami"], QUICK).await?;
+        Ok(lock_state(output.success, &output.stderr))
+    }
+
+    fn start_app(&self) -> Result<()> {
+        let mut child = Command::new(&self.app)
+            .arg("--silent")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .map_err(|e| Error::new(format!("starting {}: {e}", self.app.display())))?;
+        tokio::spawn(async move {
+            let _ = child.wait().await;
+        });
+        Ok(())
+    }
+
+    async fn wait_for_app(&self) -> Result<()> {
+        let deadline = tokio::time::Instant::now() + APP_START;
+        while tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(APP_POLL).await;
+            if self.whoami().await? != LockState::Stopped {
+                return Ok(());
+            }
+        }
+        Err(Error::new(format!(
+            "the 1Password app did not start within {}s",
+            APP_START.as_secs()
+        )))
     }
 }
 
 impl Backend for OnePassword {
     fn state(&self) -> BoxFuture<'_, Result<LockState>> {
         Box::pin(async move {
-            let output = self.cli.run(&["whoami"], QUICK).await?;
-            Ok(lock_state(output.success, &output.stderr))
+            Ok(match self.whoami().await? {
+                LockState::Stopped => LockState::Locked,
+                lock => lock,
+            })
         })
     }
 
@@ -96,7 +141,13 @@ impl Backend for OnePassword {
     }
 
     fn unlock(&self) -> BoxFuture<'_, Result<()>> {
-        Box::pin(async move { self.cli.run_ok(&["signin"], UNLOCK).await.map(drop) })
+        Box::pin(async move {
+            if self.whoami().await? == LockState::Stopped {
+                self.start_app()?;
+                self.wait_for_app().await?;
+            }
+            self.cli.run_ok(&["signin"], UNLOCK).await.map(drop)
+        })
     }
 
     fn lock(&self) -> BoxFuture<'_, Result<()>> {
