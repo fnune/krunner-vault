@@ -67,9 +67,40 @@ websites = false
 - KDE Plasma 6 on Wayland. Tested on Plasma 6.8. The clipboard uses `ext-data-control-v1` (KWin from Plasma 6.4) or `wlr-data-control-unstable-v1` (KWin from Plasma 5.25).
 - For `rbw`: rbw, tested with 1.15, logged in and with a graphical pinentry such as `pinentry-qt`.
 - For `1password`: `op` 2, signed in to the account once, with "Integrate with 1Password CLI" turned on in the 1Password app's developer settings. Written against `op` 2.32 and tested with a fake `op`.
-- `curl` for website icons, which the Nix package provides.
+- `curl` for website icons. The Nix package brings its own.
 
 ## Installation
+
+Each method installs the program, the KRunner plugin file and the D-Bus activation file, then stops a running instance so the next search starts the new one. KRunner loads a newly installed plugin the next time it starts: `kquitapp6 krunner`. To open KRunner showing only this plugin, bind `krunner-vault show` to a global shortcut.
+
+### Release binary
+
+A static build for x86_64 Linux, installed into `~/.local`:
+
+```sh
+curl --location --remote-name https://github.com/fnune/krunner-vault/releases/latest/download/krunner-vault-x86_64-linux.tar.gz
+curl --location --remote-name https://github.com/fnune/krunner-vault/releases/latest/download/SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS
+tar --extract --gzip --file krunner-vault-x86_64-linux.tar.gz
+krunner-vault-x86_64-linux/install.sh
+```
+
+`gh attestation verify krunner-vault-x86_64-linux.tar.gz --repo fnune/krunner-vault` checks that GitHub Actions built the archive from this repository.
+
+### From source
+
+With Rust from [rustup](https://rustup.rs), which installs the pinned toolchain from `rust-toolchain.toml`:
+
+```sh
+git clone https://github.com/fnune/krunner-vault
+cd krunner-vault
+cargo build --release --locked
+./install.sh
+```
+
+`install.sh` installs into `PREFIX`, which defaults to `~/.local`. `install.sh --uninstall` removes the installed files.
+
+### Nix and home-manager
 
 ```nix
 {
@@ -91,7 +122,7 @@ websites = false
 }
 ```
 
-The module installs the KRunner plugin file and the D-Bus activation file, writes the configuration, and stops a running instance so the next search starts the new one. KRunner loads a newly installed plugin the next time it starts (`kquitapp6 krunner`). To open KRunner showing only this plugin, bind `krunner-vault show` to a global shortcut.
+The module also writes `settings` to the configuration file.
 
 ## Configuration
 

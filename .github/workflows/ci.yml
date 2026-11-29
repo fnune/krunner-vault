@@ -36,3 +36,18 @@ jobs:
         with:
           dev-shell: ""
           command: nix build .#checks.x86_64-linux.package --print-build-logs
+
+  static:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: fnune/ci@89fe6fc6a28570ae8e1c8996029ecc9c16291b7a
+        with:
+          cache-paths: |
+            .cargo/registry
+            .cargo/git
+            ./target
+          cache-key-files: Cargo.lock
+          command: cargo build --release --locked --target x86_64-unknown-linux-musl

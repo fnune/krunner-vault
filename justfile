@@ -23,10 +23,21 @@ update:
     nix flake update
     just check
 
-# The source archive a release publishes, written to dist/
+# The files a release publishes, written to dist/: a static x86_64 build with
+# install.sh, and the source archive
 release-files tag:
+    #!/usr/bin/env bash
+    set -euo pipefail
     rm --recursive --force dist
     mkdir dist
+    cargo build --release --locked --target x86_64-unknown-linux-musl
+    package=dist/krunner-vault-x86_64-linux
+    install -D --mode=755 target/x86_64-unknown-linux-musl/release/krunner-vault "$package/bin/krunner-vault"
+    install -D --mode=644 --target-directory="$package/data" data/krunner-vault.desktop data/com.fnune.KRunnerVault.service
+    install --mode=755 install.sh "$package/"
+    install --mode=644 README.md LICENSE "$package/"
+    tar --create --gzip --file="$package.tar.gz" --directory=dist --sort=name --owner=0 --group=0 --numeric-owner krunner-vault-x86_64-linux
+    rm --recursive "$package"
     git archive --format=tar.gz --prefix="krunner-vault-{{ tag }}/" --output="dist/krunner-vault-{{ tag }}.tar.gz" "{{ tag }}"
 
 release-create version:

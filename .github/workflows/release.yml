@@ -61,8 +61,12 @@ jobs:
             echo "Cargo.toml has version $version, but the tag is ${GITHUB_REF_NAME}"
             exit 1
           fi
-      - name: Archive, attest and publish the source
+      - name: Build, attest and publish the static build and the source
         uses: fnune/ci@89fe6fc6a28570ae8e1c8996029ecc9c16291b7a
         with:
+          cache-paths: |
+            .cargo/registry
+            .cargo/git
+          cache-key-files: Cargo.lock
           command: just release-files ${{ github.ref_name }}
           release: true
