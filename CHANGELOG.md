@@ -1,3 +1,8 @@
+## [0.2.0] - 2026-11-29
+
+### Features
+
+- Publish a static x86_64 build with an install script
 ## [0.1.0] - 2026-11-28
 
 ### Features
