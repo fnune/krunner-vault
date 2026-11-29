@@ -6,7 +6,7 @@ use zeroize::Zeroizing;
 
 use super::*;
 use crate::backend::{BoxFuture, Details, Item};
-use crate::config::{BackendConfig, RbwConfig};
+use crate::config::{BackendConfig, RbwConfig, WebsiteIcons};
 use crate::icons::{Icons, NoIcons};
 
 #[derive(Default)]
@@ -179,10 +179,10 @@ fn source_config(name: &str, trigger: Option<&str>) -> SourceConfig {
     SourceConfig {
         name: name.into(),
         trigger: trigger.map(Into::into),
-        icon: "dialog-password".into(),
-        icon_service: None,
+        fallback_icon: "dialog-password".into(),
+        website_icons: WebsiteIcons::BackendDefault,
         backend: BackendConfig::Rbw(RbwConfig {
-            command: PathBuf::from("rbw"),
+            executable: PathBuf::from("rbw"),
             profile: None,
         }),
     }
@@ -508,7 +508,7 @@ impl Icons for RecordingIcons {
     }
 }
 
-async fn icon_requests(icon_service: Option<&str>) -> Vec<(String, String)> {
+async fn icon_requests(website_icons: WebsiteIcons) -> Vec<(String, String)> {
     let backend = FakeBackend::default();
     backend.world().items = vec![Item {
         uris: vec!["https://github.com/login".into()],
@@ -517,7 +517,7 @@ async fn icon_requests(icon_service: Option<&str>) -> Vec<(String, String)> {
     backend.set_lock(LockState::Unlocked);
     let icons = Arc::new(RecordingIcons::default());
     let mut config = source_config("Bitwarden", Some("bw"));
-    config.icon_service = icon_service.map(Into::into);
+    config.website_icons = website_icons;
     let runner = Runner::new(
         vec![Source::new(&config, Arc::new(backend))],
         Arc::new(FakeClipboard::default()),
@@ -532,14 +532,17 @@ async fn icon_requests(icon_service: Option<&str>) -> Vec<(String, String)> {
 #[tokio::test]
 async fn website_icons_come_from_the_backend_service_unless_configured() {
     assert_eq!(
-        icon_requests(None).await,
+        icon_requests(WebsiteIcons::BackendDefault).await,
         vec![(
             "https://icons.example/{host}.png".to_string(),
             "github.com".to_string()
         )]
     );
     assert_eq!(
-        icon_requests(Some("https://vw.example/icons/{host}/icon.png")).await,
+        icon_requests(WebsiteIcons::Url(
+            "https://vw.example/icons/{host}/icon.png".into()
+        ))
+        .await,
         vec![(
             "https://vw.example/icons/{host}/icon.png".to_string(),
             "github.com".to_string()
@@ -640,4 +643,9 @@ async fn the_last_list_survives_a_restart_through_the_saved_file() {
     assert!(found[0].actions.contains(&ACTION_TOTP.to_string()));
     assert!(!restarted.calls().contains(&"list".to_string()));
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn a_source_with_website_icons_off_asks_for_none() {
+    assert!(icon_requests(WebsiteIcons::Off).await.is_empty());
 }

@@ -22,7 +22,7 @@ pub struct Rbw {
 
 impl Rbw {
     pub fn new(config: &RbwConfig) -> Self {
-        let mut cli = Cli::new("rbw", config.command.clone(), is_rbw_version);
+        let mut cli = Cli::new("rbw", config.executable.clone(), is_rbw_version);
         if let Some(profile) = &config.profile {
             cli = cli.env("RBW_PROFILE", profile.clone());
         }

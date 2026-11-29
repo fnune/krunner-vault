@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use backend::Backend;
 use clipboard::Clipboard;
-use config::{BackendConfig, Config};
+use config::{BackendConfig, Config, WebsiteIcons};
 use icons::{Icons, NoIcons, Websites};
 use runner::{Runner, Source};
 
@@ -83,7 +83,12 @@ async fn serve() -> Result<(), String> {
         clipboard::Wayland::start(config.clipboard)
             .map_err(|e| format!("starting the clipboard thread: {e}"))?,
     );
-    let icons: Arc<dyn Icons> = match config.icons.websites.then(Websites::new) {
+    let icons: Arc<dyn Icons> = match config
+        .sources
+        .iter()
+        .any(|source| source.website_icons != WebsiteIcons::Off)
+        .then(Websites::new)
+    {
         Some(Some(websites)) => Arc::new(websites),
         _ => Arc::new(NoIcons),
     };

@@ -55,11 +55,13 @@ Fetched from the source's icon service and stored in `$XDG_RUNTIME_DIR/krunner-v
 | `rbw`, any other `base_url`, such as Vaultwarden | `<base_url>/icons/{host}/icon.png`                              |
 | `1password`                                      | `https://c.1password.com/richicons/images/login/120/{host}.png` |
 
-A source's `icon_service` overrides the default. `websites = false` under `[icons]` turns website icons off for every source:
+A source's `website_icons` chooses another service with a URL, or turns its icons off with `false`:
 
 ```toml
-[icons]
-websites = false
+[[source]]
+name = "Bitwarden"
+backend = "rbw"
+website_icons = false
 ```
 
 ## Requirements
@@ -110,14 +112,16 @@ cargo build --release --locked
   imports = [ inputs.krunner-vault.homeManagerModules.default ];
   programs.krunner-vault = {
     enable = true;
-    settings.source = [
-      {
-        name = "Bitwarden";
-        backend = "rbw";
-        trigger = "bw";
-        command = "${pkgs.rbw}/bin/rbw";
-      }
-    ];
+    settings = {
+      executables.rbw = "${pkgs.rbw}/bin/rbw";
+      source = [
+        {
+          name = "Bitwarden";
+          backend = "rbw";
+          trigger = "bw";
+        }
+      ];
+    };
   };
 }
 ```
@@ -126,43 +130,68 @@ The module also writes `settings` to the configuration file.
 
 ## Configuration
 
-`~/.config/krunner-vault/config.toml`. Every key is optional; without the file, the plugin searches one rbw vault named Bitwarden with the trigger `bw`.
+`~/.config/krunner-vault/config.toml`. Every key is optional. Without the file, the plugin searches one rbw vault named Bitwarden with the trigger `bw`.
 
 ```toml
 [clipboard]
-clear_after_seconds = 30   # 0 keeps secrets until something else is copied
+clear_after_seconds = 30
 clear_on_paste = true
 
-[icons]
-websites = true            # false turns website icons off for every source
+[executables]
+rbw = "/usr/bin/rbw"
 
 [[source]]
-name = "Bitwarden"         # shown as the result category
+name = "Bitwarden"
 backend = "rbw"
-trigger = "bw"             # "" mixes this source into every KRunner search
-icon = "dialog-password"   # shown when a result has no website icon
-icon_service = ""          # https URL with {host}; "" uses the default for the server
-command = "rbw"            # program name or absolute path
-profile = ""               # RBW_PROFILE, for a second rbw account
+trigger = "bw"
+
+[[source]]
+name = "Work"
+backend = "rbw"
+trigger = "work"
+profile = "work"
+website_icons = false
 
 [[source]]
 name = "1Password"
 backend = "1password"
 trigger = "1p"
-icon = "dialog-password"
-icon_service = ""
-command = "op"             # program name or absolute path
-account = ""               # op's --account, when op knows several accounts
-app = "1password"          # started by unlocking when the 1Password app is not running
 ```
 
-`command` is a program name, looked up in the plugin's `PATH`, or an absolute path. D-Bus starts the plugin, so its `PATH` can differ from your shell's. It is run without a shell, so it takes no arguments or environment variables; `profile` and `account` cover those.
+### `[clipboard]`
 
-In 1Password, a result's folder is its vault.
+| Key                   | Default | Value                                                                                  |
+| --------------------- | ------- | -------------------------------------------------------------------------------------- |
+| `clear_after_seconds` | `30`    | Seconds after copying before the clipboard is cleared. `0` never clears it on a timer. |
+| `clear_on_paste`      | `true`  | Clears the clipboard half a second after the first paste.                              |
 
-Before a source's first command, the plugin runs `<command> --version` and refuses a command that is not the backend's CLI: rbw prints `rbw <version>`, and `op` prints a bare version such as `2.32.0`.
+### `[executables]`
 
-Each `[[source]]` is searched separately, and several can be configured at once. A query that starts with a source's trigger searches only that source. When every source has a trigger, KRunner only asks the plugin about queries that start with one, and `krunner-vault show` searches all sources without one.
+Where each program is. A value is a program name, looked up in the plugin's `PATH`, or an absolute path. It runs without a shell, so `~`, variables and arguments are not allowed. D-Bus starts the plugin, so its `PATH` can differ from your shell's.
+
+| Key         | Default     | Program                                                          |
+| ----------- | ----------- | ---------------------------------------------------------------- |
+| `rbw`       | `rbw`       | rbw, for every `rbw` source                                      |
+| `op`        | `op`        | The 1Password CLI, for every `1password` source                  |
+| `1password` | `1password` | The 1Password app, which unlocking starts when it is not running |
+
+Before a program's first use, the plugin runs it with `--version` and refuses it unless it answers like rbw (`rbw <version>`) or `op` (a bare version such as `2.32.0`).
+
+### `[[source]]`
+
+One table per vault. Sources are searched separately, and several can be configured at once.
+
+| Key             | Backends    | Default             | Value                                                                                                                        |
+| --------------- | ----------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `name`          | all         | required            | The result category. Also names the source's saved list.                                                                     |
+| `backend`       | all         | required            | `"rbw"` or `"1password"`.                                                                                                    |
+| `trigger`       | all         | none                | One word. A query that starts with it searches only this source. Without one, the source is mixed into every KRunner search. |
+| `fallback_icon` | all         | `"dialog-password"` | KDE icon for results without a website icon.                                                                                 |
+| `website_icons` | all         | `true`              | `true` uses the backend's icon service, `false` turns icons off, and an `https` URL containing `{host}` uses that service.   |
+| `profile`       | `rbw`       | none                | Sets `RBW_PROFILE`, for a second rbw account.                                                                                |
+| `account`       | `1password` | none                | Passed as `op --account`, for when `op` knows several accounts.                                                              |
+
+When every source has a trigger, KRunner only asks the plugin about queries that start with one, and `krunner-vault show` searches all sources without one. In 1Password, a result's folder is its vault.
 
 ## Privacy
 
@@ -170,7 +199,7 @@ Each `[[source]]` is searched separately, and several can be configured at once.
 - Item names, usernames, URLs and folders, and whether each login has a one-time code, are saved as JSON with mode `0600` in `$XDG_RUNTIME_DIR/krunner-vault/index`, which lives in memory and is cleared at logout. Passwords, codes and notes are never saved.
 - To know which items have a one-time code, the plugin reads each login once while the vault is unlocked (`rbw get`, `op item get`), and keeps only whether a code exists. With rbw it skips items that ask for the master password again.
 - Passwords and usernames from 1Password are read one field at a time with `op read`.
-- Website icons tell the icon service which websites are in the vault, as the password managers' own apps do. Each source uses its own manager's service. `icons.websites = false` turns them off.
+- Website icons tell the icon service which websites are in the vault, as the password managers' own apps do. Each source uses its own manager's service. A source's `website_icons = false` turns them off.
 
 ## Development
 

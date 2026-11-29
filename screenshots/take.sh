@@ -49,11 +49,13 @@ cat >"$work/bus.conf" <<EOF
 </busconfig>
 EOF
 cat >"$work/config/krunner-vault/config.toml" <<EOF
+[executables]
+rbw = "$here/fake-rbw"
+
 [[source]]
 name = "Bitwarden"
 trigger = "bw"
 backend = "rbw"
-command = "$here/fake-rbw"
 EOF
 
 env --unset=DISPLAY --unset=WAYLAND_DISPLAY \

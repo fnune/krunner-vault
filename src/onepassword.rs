@@ -25,13 +25,13 @@ pub struct OnePassword {
 
 impl OnePassword {
     pub fn new(config: &OnePasswordConfig) -> Self {
-        let mut cli = Cli::new("op", config.command.clone(), is_op_version);
+        let mut cli = Cli::new("op", config.executable.clone(), is_op_version);
         if let Some(account) = &config.account {
             cli = cli.arg("--account").arg(account.clone());
         }
         OnePassword {
             cli,
-            app: config.app.clone(),
+            app: config.app_executable.clone(),
         }
     }
 

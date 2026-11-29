@@ -9,7 +9,7 @@ use zeroize::Zeroizing;
 
 use crate::backend::{Backend, Error, Kind, LockState, Result, Target};
 use crate::clipboard::{Clipboard, Content};
-use crate::config::SourceConfig;
+use crate::config::{SourceConfig, WebsiteIcons};
 use crate::desktop::Desktop;
 use crate::icons::Icons;
 use crate::index::{self, Entry};
@@ -193,6 +193,7 @@ pub struct Source {
     name: String,
     trigger: Option<String>,
     icon: String,
+    website_icons: bool,
     backend: Arc<dyn Backend>,
     state: Mutex<SourceState>,
     refreshed: watch::Sender<u64>,
@@ -204,10 +205,14 @@ impl Source {
         Source {
             name: config.name.clone(),
             trigger: config.trigger.clone(),
-            icon: config.icon.clone(),
+            icon: config.fallback_icon.clone(),
+            website_icons: config.website_icons != WebsiteIcons::Off,
             backend,
             state: Mutex::new(SourceState {
-                icon_service: config.icon_service.clone(),
+                icon_service: match &config.website_icons {
+                    WebsiteIcons::Url(url) => Some(url.clone()),
+                    WebsiteIcons::Off | WebsiteIcons::BackendDefault => None,
+                },
                 ..SourceState::default()
             }),
             refreshed: watch::Sender::new(0),
@@ -285,7 +290,8 @@ impl Source {
                 state.listed_at = Some(Instant::now());
             }
             self.save();
-            if self.state().icon_service.is_none()
+            if self.website_icons
+                && self.state().icon_service.is_none()
                 && let Ok(service) = self.backend.icon_service().await
             {
                 self.state().icon_service = Some(service);
