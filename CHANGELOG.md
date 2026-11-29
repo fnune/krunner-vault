@@ -1,3 +1,11 @@
+## [0.3.0] - 2026-11-29
+
+### Features
+
+- Start the 1Password app when unlocking without it
+- Keep each source's last list searchable across locks and restarts
+- [**breaking**] Reshape the configuration around executables and per-source icons
+- [**breaking**] Name a source's account with one key for every backend
 ## [0.2.0] - 2026-11-29
 
 ### Features
