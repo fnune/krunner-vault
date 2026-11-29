@@ -40,7 +40,7 @@ impl FakeBackend {
 
 impl Backend for FakeBackend {
     fn state(&self) -> BoxFuture<'_, Result<LockState>> {
-        Box::pin(async move { Ok(self.world().lock.unwrap_or(LockState::Stopped)) })
+        Box::pin(async move { Ok(self.world().lock.unwrap_or(LockState::Locked)) })
     }
 
     fn list(&self) -> BoxFuture<'_, Result<Vec<Item>>> {
@@ -334,16 +334,15 @@ async fn items_stay_searchable_after_the_vault_locks() {
 }
 
 #[tokio::test]
-async fn a_stopped_agent_drops_the_index() {
+async fn the_last_list_stays_searchable_when_the_vault_locks() {
     let h = harness(vec![login("1", "GitHub", None)]);
     h.backend.set_lock(LockState::Unlocked);
-    assert_eq!(h.runner.find("bw git").await.len(), 1);
-    h.backend.set_lock(LockState::Stopped);
+    assert_eq!(texts(&h.runner.find("bw git").await), vec!["GitHub"]);
+    h.backend.set_lock(LockState::Locked);
     h.runner.sources[0].forget_lock_state();
-    assert_eq!(
-        texts(&h.runner.find("bw git").await),
-        vec!["Unlock Bitwarden to search it"]
-    );
+    let found = h.runner.find("bw git").await;
+    assert_eq!(texts(&found), vec!["GitHub"]);
+    assert!(found[0].subtext.ends_with("locked"));
 }
 
 #[tokio::test]
@@ -608,4 +607,37 @@ async fn the_first_search_waits_for_its_icons() {
     );
     let found = runner.find("bw git").await;
     assert_eq!(found[0].icon, "/icons/github.com.png");
+}
+
+#[tokio::test]
+async fn the_last_list_survives_a_restart_through_the_saved_file() {
+    let dir = std::env::temp_dir().join(format!("krunner-vault-restart-{}", std::process::id()));
+    let path = crate::saved::file(&dir, "Bitwarden");
+    let backend = FakeBackend::default();
+    backend.world().items = vec![login("1", "GitHub", None)];
+    backend.world().totp = HashSet::from(["1".to_string()]);
+    backend.set_lock(LockState::Unlocked);
+    let start = |backend: FakeBackend| {
+        Runner::new(
+            vec![
+                Source::new(&source_config("Bitwarden", Some("bw")), Arc::new(backend))
+                    .with_saved_list(path.clone()),
+            ],
+            Arc::new(FakeClipboard::default()),
+            Arc::new(FakeDesktop::default()),
+            Arc::new(NoIcons),
+            None,
+        )
+    };
+    let first = start(backend.clone());
+    first.find("bw git").await;
+    settle().await;
+
+    let restarted = FakeBackend::default();
+    restarted.set_lock(LockState::Locked);
+    let found = start(restarted.clone()).find("bw git").await;
+    assert_eq!(texts(&found), vec!["GitHub"]);
+    assert!(found[0].actions.contains(&ACTION_TOTP.to_string()));
+    assert!(!restarted.calls().contains(&"list".to_string()));
+    std::fs::remove_dir_all(dir).unwrap();
 }

@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -12,6 +13,7 @@ use crate::config::SourceConfig;
 use crate::desktop::Desktop;
 use crate::icons::Icons;
 use crate::index::{self, Entry};
+use crate::saved::{self, Saved};
 
 pub const ACTION_USERNAME: &str = "username";
 pub const ACTION_PASSWORD: &str = "password";
@@ -194,6 +196,7 @@ pub struct Source {
     backend: Arc<dyn Backend>,
     state: Mutex<SourceState>,
     refreshed: watch::Sender<u64>,
+    saved: Option<PathBuf>,
 }
 
 impl Source {
@@ -208,7 +211,32 @@ impl Source {
                 ..SourceState::default()
             }),
             refreshed: watch::Sender::new(0),
+            saved: None,
         }
+    }
+
+    pub fn with_saved_list(mut self, path: PathBuf) -> Self {
+        if let Some(saved) = saved::load(&path) {
+            let mut state = self.state();
+            state.entries = Arc::new(saved.items.into_iter().map(Entry::new).collect());
+            state.totp = saved.totp;
+        }
+        self.saved = Some(path);
+        self
+    }
+
+    fn save(&self) {
+        let Some(path) = &self.saved else {
+            return;
+        };
+        let saved = {
+            let state = self.state();
+            Saved {
+                items: state.entries.iter().map(|e| e.item.clone()).collect(),
+                totp: state.totp.clone(),
+            }
+        };
+        let _ = saved::store(path, &saved);
     }
 
     fn state(&self) -> std::sync::MutexGuard<'_, SourceState> {
@@ -241,12 +269,6 @@ impl Source {
             let mut state = self.state();
             let was = state.last.replace(lock);
             match lock {
-                LockState::Stopped => {
-                    state.entries = Arc::new(Vec::new());
-                    state.listed_at = None;
-                    state.totp.clear();
-                    false
-                }
                 LockState::Locked => false,
                 LockState::Unlocked => {
                     was != Some(LockState::Unlocked)
@@ -262,6 +284,7 @@ impl Source {
                 state.entries = Arc::new(items.into_iter().map(Entry::new).collect());
                 state.listed_at = Some(Instant::now());
             }
+            self.save();
             if self.state().icon_service.is_none()
                 && let Ok(service) = self.backend.icon_service().await
             {
@@ -318,6 +341,7 @@ impl Source {
         tokio::spawn(async move {
             source.scan(&entries).await;
             source.state().scanning = false;
+            source.save();
         });
     }
 

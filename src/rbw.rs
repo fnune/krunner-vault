@@ -48,7 +48,7 @@ impl Backend for Rbw {
     fn state(&self) -> BoxFuture<'_, Result<LockState>> {
         Box::pin(async move {
             let output = self.cli.run(&["unlocked"], QUICK).await?;
-            Ok(lock_state(output.success, &output.stderr))
+            Ok(lock_state(output.success))
         })
     }
 
@@ -145,11 +145,9 @@ fn is_rbw_version(version: &str) -> bool {
     version.starts_with("rbw ")
 }
 
-fn lock_state(success: bool, stderr: &str) -> LockState {
+fn lock_state(success: bool) -> LockState {
     if success {
         LockState::Unlocked
-    } else if stderr.contains("agent not running") {
-        LockState::Stopped
     } else {
         LockState::Locked
     }
@@ -340,16 +338,9 @@ mod tests {
     }
 
     #[test]
-    fn agent_not_running_means_stopped_not_locked() {
-        assert_eq!(lock_state(true, ""), LockState::Unlocked);
-        assert_eq!(
-            lock_state(false, "rbw unlocked: agent not running"),
-            LockState::Stopped
-        );
-        assert_eq!(
-            lock_state(false, "rbw unlocked: agent is locked"),
-            LockState::Locked
-        );
+    fn a_stopped_agent_counts_as_locked() {
+        assert_eq!(lock_state(true), LockState::Unlocked);
+        assert_eq!(lock_state(false), LockState::Locked);
     }
 
     #[test]

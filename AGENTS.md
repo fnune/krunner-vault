@@ -7,7 +7,7 @@ A KRunner D-Bus plugin that searches password managers and copies secrets to the
 - `src/main.rs`: the composition root, where the configured backends, the clipboard and the D-Bus runner are wired.
 - `src/runner.rs`: query scoping, per-source lock state and index, the one-time-code scan, and what each action does. Tests with fakes in `src/runner/tests.rs`.
 - `src/backend.rs`: the `Backend` trait a password manager implements. `src/rbw.rs` implements it with the rbw CLI and `src/onepassword.rs` with `op`. `src/cli.rs` runs their commands with timeouts and zeroed output.
-- `src/index.rs`: search and ranking over item metadata.
+- `src/index.rs`: search and ranking over item metadata. `src/saved.rs`: each source's last list in `$XDG_RUNTIME_DIR`.
 - `src/clipboard.rs`: the Wayland thread that owns the selection and clears it.
 - `src/dbus.rs`: the `org.kde.krunner1` interface. `src/desktop.rs`: notifications, the OpenURI portal and `displaySingleRunner`.
 - `src/icons.rs`: website icons fetched with curl into `$XDG_RUNTIME_DIR`, from each source's icon service.

@@ -9,6 +9,7 @@ mod index;
 mod onepassword;
 mod rbw;
 mod runner;
+mod saved;
 
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -97,7 +98,11 @@ async fn serve() -> Result<(), String> {
                     BackendConfig::Rbw(rbw) => Arc::new(rbw::Rbw::new(rbw)),
                     BackendConfig::OnePassword(op) => Arc::new(onepassword::OnePassword::new(op)),
                 };
-                Source::new(source, backend)
+                let source_entry = Source::new(source, backend);
+                match saved::dir() {
+                    Some(dir) => source_entry.with_saved_list(saved::file(&dir, &source.name)),
+                    None => source_entry,
+                }
             })
             .collect()
     };

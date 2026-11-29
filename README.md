@@ -38,9 +38,9 @@ KRunner shows the buttons on the selected result. Tab moves through them and Ent
 
 ## Locked vault
 
-- After the first unlock, the item index stays in memory when the vault locks. Results are marked "locked".
+- The last list of items stays searchable when the vault locks, when the rbw agent stops or the 1Password app quits, and when the plugin restarts. Results are marked "locked".
 - An action on a locked result unlocks first: `rbw unlock` asks through rbw's pinentry, and `op signin` through the 1Password app. When the 1Password app is not running, unlocking starts it with `1password --silent` and waits up to 30 seconds for it.
-- The index is dropped when the rbw agent stops, and lives only in the plugin's memory: after a restart, nothing is searchable until the next unlock.
+- Each source's last list is saved in `$XDG_RUNTIME_DIR/krunner-vault/index`, which is cleared at logout. After logging in, a source is searchable once it has been unlocked.
 
 ![A search while the vault is locked still shows GitHub, marked "locked"](docs/screenshots/locked.png)
 
@@ -167,7 +167,7 @@ Each `[[source]]` is searched separately, and several can be configured at once.
 ## Privacy
 
 - The plugin never handles the master password: rbw's pinentry or the 1Password app asks for it. Secrets are held only in memory, and zeroed when dropped.
-- Item names, usernames, URLs and folders stay in memory while the rbw agent or the 1Password app runs, including while the vault is locked.
+- Item names, usernames, URLs and folders, and whether each login has a one-time code, are saved as JSON with mode `0600` in `$XDG_RUNTIME_DIR/krunner-vault/index`, which lives in memory and is cleared at logout. Passwords, codes and notes are never saved.
 - To know which items have a one-time code, the plugin reads each login once while the vault is unlocked (`rbw get`, `op item get`), and keeps only whether a code exists. With rbw it skips items that ask for the master password again.
 - Passwords and usernames from 1Password are read one field at a time with `op read`.
 - Website icons tell the icon service which websites are in the vault, as the password managers' own apps do. Each source uses its own manager's service. `icons.websites = false` turns them off.

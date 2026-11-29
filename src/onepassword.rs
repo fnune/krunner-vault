@@ -35,9 +35,9 @@ impl OnePassword {
         }
     }
 
-    async fn whoami(&self) -> Result<LockState> {
+    async fn whoami(&self) -> Result<Session> {
         let output = self.cli.run(&["whoami"], QUICK).await?;
-        Ok(lock_state(output.success, &output.stderr))
+        Ok(session(output.success, &output.stderr))
     }
 
     fn start_app(&self) -> Result<()> {
@@ -59,7 +59,7 @@ impl OnePassword {
         let deadline = tokio::time::Instant::now() + APP_START;
         while tokio::time::Instant::now() < deadline {
             tokio::time::sleep(APP_POLL).await;
-            if self.whoami().await? != LockState::Stopped {
+            if self.whoami().await? != Session::NoApp {
                 return Ok(());
             }
         }
@@ -74,8 +74,8 @@ impl Backend for OnePassword {
     fn state(&self) -> BoxFuture<'_, Result<LockState>> {
         Box::pin(async move {
             Ok(match self.whoami().await? {
-                LockState::Stopped => LockState::Locked,
-                lock => lock,
+                Session::SignedIn => LockState::Unlocked,
+                Session::SignedOut | Session::NoApp => LockState::Locked,
             })
         })
     }
@@ -142,7 +142,7 @@ impl Backend for OnePassword {
 
     fn unlock(&self) -> BoxFuture<'_, Result<()>> {
         Box::pin(async move {
-            if self.whoami().await? == LockState::Stopped {
+            if self.whoami().await? == Session::NoApp {
                 self.start_app()?;
                 self.wait_for_app().await?;
             }
@@ -186,13 +186,20 @@ fn is_op_version(version: &str) -> bool {
         && version.contains('.')
 }
 
-fn lock_state(success: bool, stderr: &str) -> LockState {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Session {
+    SignedIn,
+    SignedOut,
+    NoApp,
+}
+
+fn session(success: bool, stderr: &str) -> Session {
     if success {
-        LockState::Unlocked
+        Session::SignedIn
     } else if stderr.contains("connecting to desktop app") || stderr.contains("cannot connect") {
-        LockState::Stopped
+        Session::NoApp
     } else {
-        LockState::Locked
+        Session::SignedOut
     }
 }
 
@@ -330,18 +337,18 @@ mod tests {
     }
 
     #[test]
-    fn signed_out_is_locked_and_a_missing_app_is_stopped() {
-        assert_eq!(lock_state(true, ""), LockState::Unlocked);
+    fn tells_a_signed_out_cli_from_a_missing_app() {
+        assert_eq!(session(true, ""), Session::SignedIn);
         assert_eq!(
-            lock_state(false, "[ERROR] account is not signed in"),
-            LockState::Locked
+            session(false, "[ERROR] account is not signed in"),
+            Session::SignedOut
         );
         assert_eq!(
-            lock_state(
+            session(
                 false,
                 "[ERROR] connecting to desktop app: cannot connect to 1Password app, make sure it is running"
             ),
-            LockState::Stopped
+            Session::NoApp
         );
     }
 
