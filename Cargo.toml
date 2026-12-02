@@ -4,7 +4,7 @@ version = "0.3.0"
 edition = "2024"
 description = "KRunner plugin that searches password managers and copies secrets to the clipboard"
 license = "MIT"
-repository = "https://git.fnune.com/fnune/krunner-vault"
+repository = "https://code.fnune.com/fnune/krunner-vault"
 
 [dependencies]
 rustix = { version = "1.1.6", features = ["event", "pipe", "fs"] }
